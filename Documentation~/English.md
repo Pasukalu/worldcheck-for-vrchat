@@ -1,20 +1,35 @@
-# WorldCheck for VRChat · review build 0.1.0
+# WorldCheck for VRChat · 0.1.0 review build
 
-A read-only preflight for an active Unity scene in a VRChat Worlds project. It creates a local inventory, links findings to the hierarchy, and exports self-contained HTML and JSON without uploading your scene. It is independent of VRChat.
+[中文](../README.md) · [Read a sample report without Unity](Read-a-report.md)
 
-### Install and run
+Changed a VRChat world and want to catch missing setup before putting on your headset? Scan the **active Unity scene**, jump from a finding to its object, then rescan after an edit. This Editor-only tool neither repairs nor uploads your scene. No account, telemetry or external API is involved.
 
-Use the Unity version recommended by [VRChat](https://creators.vrchat.com/sdk/upgrade/current-unity-version/) (2022.3.22f1 on the documentation checked) and an existing Worlds SDK 3.x project. Extract the ZIP so the manifest is at `Packages/com.pasukalu.worldcheck/package.json`, **or** select the TGZ via **Window → Package Manager → + → Add package from tarball**. Do not use both. The manifest includes VPM dependency metadata; there is no hosted VPM listing.
+## Install in a Worlds project
 
-Open **Tools → WorldCheck → World Inspector**. Choose PC for desktop or PCVR streaming, Android for standalone Android. Click **Scan active scene**, filter by rule ID or object name and click the row's **定位** button to select the object. Explicitly save preferences to persist them in this project on this machine. Profile selection does not change import settings or build target. Reports preserve names and hierarchy paths; review before sharing.
+Start with a working VRChat Worlds SDK 3.x project; for a new project, use [Creator Companion](https://vcc.docs.vrchat.com/) and the [Unity version supported by VRChat](https://creators.vrchat.com/sdk/upgrade/current-unity-version/). This build targets Unity 2022.3. A disposable project is ideal for the walkthrough.
 
-**Tools → WorldCheck → Open unsaved demo scene** explicitly creates and activates a new, additive, unsaved scene. Scan for WC001 and WC010; discard only the demo scene after trying it. No scan edits the scene.
+1. On GitHub, choose **Code → Download ZIP**. Extract it to a folder **outside** your Unity project.
+2. In Unity, choose **Window → Package Manager → + → Add package from disk**. Select the extracted `package.json` next to `Editor/`. [Unity loads the package from that folder](https://docs.unity3d.com/2022.3/Documentation/Manual/upm-ui-local.html), so leave it in place. If you already have a WorldCheck `.tgz` built from this repository, use **Add package from tarball** instead. Install only once.
+3. Wait for compilation. No WorldCheck menu? First check the Unity Console for compile errors, confirm the Worlds SDK is installed, and verify that the selected package is `com.pasukalu.worldcheck`.
 
-### Automation
+## A three-minute first scan (after installation)
 
-Run Unity in batch mode on a licensed machine with `-executeMethod WorldCheck.Editor.Batch.Run -wcScene "Assets/Scenes/World.unity" -wcPlatform PC -wcOutput "/tmp/results"` and optional `-wcConfig "/path/to/profile.json"`. Exit 0 means no blocking findings, 1 means confirmed descriptor errors, 2 means the scan itself failed. Verify a fresh report exists: a licensing or compile error before the entry point may use Unity's own exit code. Native reports are written to new subdirectories. Only explicit SDK Scene builds are gated, and only when enabled. Avatar builds and runtime are unaffected.
+1. In Edit mode choose **Tools → WorldCheck → Open unsaved demo scene**. This explicitly creates an additive scene, makes it active and opens the inspector; your other scenes stay open. Select **PC / PCVR**, leave the optional build gate off, and click **Scan active scene**.
+2. Filter for **WC010** and click **定位** (locate). The selected Hierarchy object should be **Demo_EmptyMesh**, a renderer with no mesh. Delete just this placeholder **in the demo** and scan again. **WC010 should disappear**. Clear the filter: **WC001 should remain**, because the demo has no World Descriptor. This is an intentional teaching scene, not a passing world.
+3. Use the **HTML + JSON** export button to choose a local folder. Open the new `WorldCheck-…/report.html`. Discard **only the demo scene** without saving. Switch to your own scene, open **Tools → WorldCheck → World Inspector**, confirm the active scene and rescan. Use PC for a PC world streamed to a headset; use Android for standalone Android. The profile changes budgets, not build targets or import settings.
 
-### Interpretation
+Each export contains the full scan, not just the filtered rows, and goes into a new directory. Read the HTML yourself or pass the JSON to a script. Both can contain scene names, hierarchy paths and component details: check them before sharing.
 
-Two structural descriptor failures can block if enabled; remaining rules give local evidence, not a platform verdict. Triangle inventory includes each active mesh instance and all LODs. Texture metrics come from current material texture references; materials are unique objects, not draw calls. Probes test downward support only, not capsule clearance or moveability. Supported components are detected using public SDK type identities and public spawn/exit members; unfamiliar SDK layouts are not treated as proof of failure. See [rules](Rules.md) and [verification](Verification.md) for what is and is not tested. Confirm networking with two clients; verify performance and controls on your actual headset.
+## Which tool should I use?
 
+- **Play, build or publish a world:** use the [official VRChat SDK workflow](https://creators.vrchat.com/worlds/creating-your-first-world/). A WorldCheck report is not upload approval or a performance test.
+- **Inspect past Windows/Android build statistics or edit texture import settings in bulk:** [VRWorld Toolkit](https://github.com/oneVR/VRWorldToolkit#main-features) offers these authoring features as well as scene diagnostics.
+- **Hand a reviewer a repeatable preflight:** WorldCheck records the active scene with stable rule IDs and local HTML/JSON. Use its batch exit status in CI if needed. It does not require you to enable a build gate.
+
+## Automation and limits
+
+Run a licensed Unity Editor in batch mode with `-executeMethod WorldCheck.Editor.Batch.Run -wcScene "Assets/Scenes/World.unity" -wcPlatform PC -wcOutput "/tmp/results"` and optional `-wcConfig "/path/to/profile.json"`. Exit **0** means a completed scan without blockers (warnings are possible), **1** means a completed scan with WC001/WC002, and **2** means the scan could not complete. Verify a fresh report exists: a licensing or compile failure before the entry point can use Unity's own exit code. The optional SDK build gate defaults to off and applies only to world builds.
+
+A ground probe does not prove that a player can stand up or leave a seat. Triangle inventory counts mesh instances and all LODs, not what was on screen. See [rules and budgets](Rules.md) and [verification evidence](Verification.md). The 0.1.0 baseline validated the Unity-independent core and report writer; it did not verify a live Unity import, client session or headset. Use SDK Build & Test, two clients for synchronization, and the target device for frame time and controls.
+
+WorldCheck is an independent community tool, not an official VRChat product. It ships no third-party world assets or SDK binaries.
