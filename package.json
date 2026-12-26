@@ -5,9 +5,11 @@
   "description": "Local, read-only Unity editor preflight for VRChat worlds. Not affiliated with VRChat.",
   "unity": "2022.3",
   "author": {
-    "name": "Pasukalu"
+    "name": "Pasukalu",
+    "email": "52987556+Pasukalu@users.noreply.github.com"
   },
   "vpmDependencies": {
     "com.vrchat.worlds": ">=3.7.0 <4.0.0"
-  }
+  },
+  "license": "MIT"
 }
