@@ -1,0 +1,20 @@
+# WorldCheck for VRChat · review build 0.1.0
+
+A read-only preflight for an active Unity scene in a VRChat Worlds project. It creates a local inventory, links findings to the hierarchy, and exports self-contained HTML and JSON without uploading your scene. It is independent of VRChat.
+
+### Install and run
+
+Use the Unity version recommended by [VRChat](https://creators.vrchat.com/sdk/upgrade/current-unity-version/) (2022.3.22f1 on the documentation checked) and an existing Worlds SDK 3.x project. Extract the ZIP so the manifest is at `Packages/com.pasukalu.worldcheck/package.json`, **or** select the TGZ via **Window → Package Manager → + → Add package from tarball**. Do not use both. The manifest includes VPM dependency metadata; there is no hosted VPM listing.
+
+Open **Tools → WorldCheck → World Inspector**. Choose PC for desktop or PCVR streaming, Android for standalone Android. Click **Scan active scene**, filter by rule ID or object name and click the row's **定位** button to select the object. Explicitly save preferences to persist them in this project on this machine. Profile selection does not change import settings or build target. Reports preserve names and hierarchy paths; review before sharing.
+
+**Tools → WorldCheck → Open unsaved demo scene** explicitly creates and activates a new, additive, unsaved scene. Scan for WC001 and WC010; discard only the demo scene after trying it. No scan edits the scene.
+
+### Automation
+
+Run Unity in batch mode on a licensed machine with `-executeMethod WorldCheck.Editor.Batch.Run -wcScene "Assets/Scenes/World.unity" -wcPlatform PC -wcOutput "/tmp/results"` and optional `-wcConfig "/path/to/profile.json"`. Exit 0 means no blocking findings, 1 means confirmed descriptor errors, 2 means the scan itself failed. Verify a fresh report exists: a licensing or compile error before the entry point may use Unity's own exit code. Native reports are written to new subdirectories. Only explicit SDK Scene builds are gated, and only when enabled. Avatar builds and runtime are unaffected.
+
+### Interpretation
+
+Two structural descriptor failures can block if enabled; remaining rules give local evidence, not a platform verdict. Triangle inventory includes each active mesh instance and all LODs. Texture metrics come from current material texture references; materials are unique objects, not draw calls. Probes test downward support only, not capsule clearance or moveability. Supported components are detected using public SDK type identities and public spawn/exit members; unfamiliar SDK layouts are not treated as proof of failure. See [rules](Rules.md) and [verification](Verification.md) for what is and is not tested. Confirm networking with two clients; verify performance and controls on your actual headset.
+

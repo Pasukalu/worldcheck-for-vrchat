@@ -1,0 +1,17 @@
+{
+  "platform": "Android",
+  "triangles": 250000,
+  "materials": 80,
+  "maxTextureEdge": 2048,
+  "realtimeLights": 4,
+  "shadowLights": 1,
+  "activeMirrors": 0,
+  "skinnedRenderers": 12,
+  "particleCapacity": 4000,
+  "audioSources": 24,
+  "udonBehaviours": 200,
+  "syncedObjects": 40,
+  "realtimeProbes": 0,
+  "supportDepth": 3,
+  "disabledWarnings": []
+}

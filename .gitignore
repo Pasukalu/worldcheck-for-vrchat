@@ -1,0 +1,28 @@
+# Unity-generated files and local editor data
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Bb]uild/
+[Bb]uilds/
+.vs/
+.idea/
+.DS_Store
+*.csproj
+*.sln
+*.user
+*.pidb
+*.booproj
+*.pdb
+*.mdb
+# Test and export artifacts
+[Tt]est[Rr]esults/
+WorldCheck-*/
+*.tgz
+WorldCheck-for-VRChat-*.zip
+# Local environment and credentials
+.env
+.env.*
+*.unitylicense
+*.ulf

@@ -1,0 +1,60 @@
+# WorldCheck for VRChat
+
+**给世界作者的本地发布前检查器** · 0.1.0 审阅版 · [English guide](Documentation~/English.md)
+
+在 Unity 里扫描**当前活动场景**，得到能点回 Hierarchy 的检查结果。它查的是「这张地图在编辑器里有哪些值得先处理的问题」，不是「平台一定会准许上传」或「头显一定不卡」。没有账号、网络请求、遥测、付费 API 或自动修复。包只包含 Editor 程序集，不进入玩家端。
+
+## 三分钟体验
+
+1. 在 Creator Companion 创建或打开一个 **Worlds** 项目，先确认官方 Worlds SDK 自身能编译。目标 Unity **2022.3**；[VRChat 当前 Unity 版本](https://creators.vrchat.com/sdk/upgrade/current-unity-version/)页面列出 **2022.3.22f1**，请以你安装的官方 Worlds 模板为准。包声明 Worlds SDK 3.x（最低 3.7 是声明范围，不代表所有历史小版本均已实测）。
+2. **ZIP 安装**：解压至项目的 `Packages/com.pasukalu.worldcheck/`，让 `package.json` 位于该目录第一层，避免重复套目录。没有把整个项目发给 WorldCheck。替代：在已有 Worlds SDK 的项目里，Unity **Window → Package Manager → + → Add package from tarball** 选择配套 `.tgz`。**选其中一种，不要两种都装。** VPM 依赖元数据不等于已发布 VCC 在线仓库，不需要添加第三方源。
+3. Unity 完成重新编译后，打开 **Tools → WorldCheck → World Inspector**，确认窗口中的活动场景名称。PC 游玩或 PICO 串流 PCVR 选 **PC / PCVR**；只针对 Android 独立构建才选 **Android**。这个按钮只换预算，**不会切换构建目标或导入设置**。
+4. 点击 **扫描当前场景**，输入规则 ID 或对象名即可过滤；点 **定位** 在 Hierarchy 选中问题对象。编辑场景后重新扫描。点 **导出本地 HTML + JSON** 选文件夹，结果写入全新子目录，默认不上传、不覆盖旧报告。内容包含场景名称、对象层级和字段名称，公开前先检查。
+5. 没有合适的测试地图？选 **Tools → WorldCheck → Open unsaved demo scene**。会**显式新建并激活**一个未保存的附加示例场景，不改之前打开的世界。扫描应见 **WC001**（无场景描述器）、**WC010**（演示对象缺 Mesh），可用定位按钮找到示例对象。关闭示例场景且不保存即可。
+6. 想卸载：ZIP 安装只需删除该包目录，TGZ 安装则在 Package Manager 移除。默认扫描不写入场景、Prefab、材质或导入设置。
+
+## 哪些结论可以信
+
+| 范围 | 做法 | 不做什么 |
+| --- | --- | --- |
+| 场景结构 | 核对活动且启用的 World Descriptor，检查丢失脚本、可见序列化字段中的断引用；忽略 EditorOnly 子树 | 未赋值的可选字段不等于 Missing；动态生成的内容不可见 |
+| 出生点、座位 | 检查显式空出生槽、重生高度、跨场景引用；向下探测同一场景内活动且非 Trigger 的碰撞体 | 无命中只是提醒。单条射线不能判断胶囊能否站稳、碰撞层矩阵、头顶净空、移动平台、Udon 传送或真实上下座 |
+| 资产、灯光 | 渲染器网格、子网格和材质槽、材质着色器、真实/混合灯、阴影、反射探针等 | 只看当前编辑器中加载的资源，不预测另一平台的 shader 变体或贴图尺寸 |
+| 性能 | 活动渲染器逐实例求三角形数，所有 LOD 都计入；材质/材质直接引用贴图按对象去重；粒子数按配置容量估计 | 不等于同屏三角形、draw call、显存占用、发射粒子数或 FPS，不是 VRChat 平台硬限制 |
+| Udon / 多人 | 清点活动 Udon 和 VRCObjectSync 组件，超过作者预算仅提醒 | 不执行 Udon，不读取私有字节码，不能判断同步正确、所有权、晚加入或网络拥堵 |
+
+[规则目录与默认预算](Documentation~/Rules.md) · [独立验收方法](Documentation~/Verification.md)。初次上手建议就选一张自己的 PCVR 地图：先修真实结构错误，再在头显里复查警告，不需要把每条建议都清零。
+
+## 可选构建门禁及团队 CI
+
+**门禁默认关闭。** 在插件窗口显式开启后，VRChat SDK 请求构建世界时才扫描，只有 **WC001 / WC002** 会阻止；Avatar 构建不受影响。插件扫描异常会提示「未完成」但不会拦构建。这个 EditorPrefs 选项按当前机器和项目隔离，需要团队强制时请用 CI。预算改动仅当前窗口有效，点「保存本机设置」再持久化。非阻断规则可用逗号分隔的 ID 排除。
+
+已有合法 Unity Editor、许可及 Worlds 项目的 CI 可以用（Windows/macOS 将 Unity 路径和目录换成实际值）：
+
+```sh
+"/path/to/Unity" -batchmode -nographics -projectPath "/work/MyWorld" \
+  -executeMethod WorldCheck.Editor.Batch.Run -wcScene "Assets/Scenes/World.unity" \
+  -wcPlatform PC -wcOutput "/work/artifacts" -logFile -
+```
+
+**0** 扫描完成、没有阻断项（可有警告）；**1** 扫描完成且有 WC001/WC002；**2** 参数、配置、场景或执行出错。若 Unity 进程在执行入口前就许可或编译失败，退出码由 Unity 决定，CI 还应确认产生新的 `WorldCheck-*/report.json`。用 `-wcConfig /path/to/budget.json` 传同平台配置（见 `Documentation~/android-budget.json`）；指定 Android 实际资源检测还需你在 Unity 切换好目标，CI 亦可用 Unity 的 `-buildTarget Android`。本工具不启动 VRChat、不构建或上传世界。
+
+## 真机验收，别跳过
+
+PC ↔ PICO 串流地图先看 PC 档：在 VRChat SDK 本地 Build & Test 检查出生、站姿/坐姿、跌落重生、菜单手柄和指向交互。用两个客户端测试进房、所有权交接、晚加入后的状态；再在目标设备记录实际帧时间、镜子/粒子密集区域的峰值。Android 独立包请在相应平台真机上另测。
+
+独立社区工具，非 VRChat 官方出品、认证或背书。且无公开托管或自动发布步骤。
+
+
+## 开源与后续开发 / Open source
+
+MIT 许可适用于本仓库原创工具源码和文档；不包含 VRChat SDK、Unity 或任何第三方世界素材。此版本是 AI 辅助开发、经独立核心测试的审阅基线，尚未在 Unity 编辑器中编译运行；真实 SDK 和设备验收为下一阶段。Codex 或其他贡献者请先阅读 [AGENTS.md](AGENTS.md) 和 [验收说明](Documentation~/Verification.md)。
+
+```sh
+git clone https://github.com/Pasukalu/worldcheck-for-vrchat.git
+cd worldcheck-for-vrchat
+sh Tools~/test-core.sh
+python3 Tools~/pack.py /path/to/artifacts
+```
+
+可下载打开 [合成示例报告 HTML](Documentation~/Sample-report.html)；它不来自真实地图。

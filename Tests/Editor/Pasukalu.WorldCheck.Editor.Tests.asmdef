@@ -1,0 +1,8 @@
+{
+  "name": "Pasukalu.WorldCheck.Editor.Tests",
+  "rootNamespace": "WorldCheck.Verification",
+  "references": ["Pasukalu.WorldCheck.Editor"],
+  "includePlatforms": ["Editor"],
+  "optionalUnityReferences": ["TestAssemblies"],
+  "autoReferenced": false
+}
