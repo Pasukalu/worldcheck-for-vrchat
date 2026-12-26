@@ -17,6 +17,7 @@ namespace WorldCheck.Verification
             Type station = AppDomain.CurrentDomain.GetAssemblies()
                 .Select(a => a.GetType("VRC.SDK3.Components.VRCStation", false)).FirstOrDefault(t => t != null);
             if (station == null) Assert.Ignore("Public Worlds SDK VRCStation required.");
+            FixtureScenes.PrepareAdditiveStage();
             Scene before = SceneManager.GetActiveScene(), testScene = default(Scene);
             string leaf = "__WorldCheckQa_" + Guid.NewGuid().ToString("N");
             string folder = "Assets/" + leaf, scenePath = folder + "/BrokenRef.unity", prefabPath = folder + "/Exit.prefab";
@@ -68,6 +69,7 @@ namespace WorldCheck.Verification
             Type station = AppDomain.CurrentDomain.GetAssemblies()
                 .Select(a => a.GetType("VRC.SDK3.Components.VRCStation", false)).FirstOrDefault(t => t != null);
             if (station == null) Assert.Ignore("Public Worlds SDK VRCStation required.");
+            FixtureScenes.PrepareAdditiveStage();
             Scene before = SceneManager.GetActiveScene(), testScene = default(Scene);
             string leaf = "__WorldCheckQa_" + Guid.NewGuid().ToString("N");
             string folder = "Assets/" + leaf, path = folder + "/BrokenScript.unity";
