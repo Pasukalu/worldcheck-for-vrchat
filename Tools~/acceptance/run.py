@@ -74,6 +74,17 @@ def safe_clone(src, dst):
     shutil.copytree(src, dst, ignore=guard)
 
 
+def check_sdk_initialization(readiness):
+    if readiness.get("missingUdonDefine") is True:
+        target = readiness.get("buildTargetGroup") or "the active target"
+        raise ValueError(
+            "Official Worlds SDK 3.10.7 initialization required: missing UDON define for "
+            + target + ". Open the blank Worlds template via VCC and let the SDK initialize, "
+            "then close Unity and retry in a new work folder. WorldCheck did not change scripting defines. "
+            "See Documentation~/Unity-Acceptance.md for the official isolated-template setup."
+        )
+
+
 def verify_xml(path):
     root = ET.parse(path).getroot()
     suites = [n for n in root.iter("test-suite") if n.get("type") == "Assembly"
@@ -262,6 +273,7 @@ def run(args):
     ready_cmd = ["-executeMethod", "WorldCheckAcceptance.Ready", "-quit"]
     execute("ready", ready_cmd)
     readiness = read_json(ready_marker)
+    check_sdk_initialization(readiness)
     readiness_attempts = 1
     if (readiness.get("waitingForImport") is True and readiness.get("syntheticSave") is False
             and not readiness.get("pipelineClass")):
@@ -269,6 +281,7 @@ def run(args):
         ready_marker.unlink()
         execute("ready-retry", ready_cmd)
         readiness = read_json(ready_marker)
+        check_sdk_initialization(readiness)
         readiness_attempts = 2
     check(readiness.get("waitingForImport") is False and readiness.get("syntheticSave") is True
           and isinstance(readiness.get("pipelineClass"), str) and bool(readiness["pipelineClass"]),

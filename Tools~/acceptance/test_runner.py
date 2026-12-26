@@ -75,6 +75,7 @@ class RunnerTests(unittest.TestCase):
         self.bad_report_version = self.missing_green = False
         self.readiness_pending = 0
         self.readiness_failed = self.readiness_missing = False
+        self.readiness_missing_udon = False
         self.ready_calls = 0
         self.calls = []
 
@@ -125,10 +126,13 @@ class RunnerTests(unittest.TestCase):
             self.assertIn("-quit", cmd)
             if not self.readiness_missing:
                 waiting = self.ready_calls <= self.readiness_pending
+                missing_udon = self.readiness_missing_udon
                 run.write_json(project / "worldcheck-ready.json", dict(
-                    waitingForImport=waiting,
-                    pipelineClass="" if waiting else "DefaultSceneTemplatePipeline",
-                    syntheticSave=not (waiting or self.readiness_failed)))
+                    waitingForImport=waiting and not missing_udon,
+                    pipelineClass="" if waiting or missing_udon else "DefaultSceneTemplatePipeline",
+                    syntheticSave=not (waiting or missing_udon or self.readiness_failed),
+                    missingUdonDefine=missing_udon,
+                    buildTargetGroup="Standalone" if missing_udon else ""))
             return subprocess.CompletedProcess(cmd, 0)
         self.assertEqual(method, "WorldCheck.Editor.Batch.Run")
         scene = Path(value("-wcScene")).stem
@@ -165,6 +169,15 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(self.ready_calls, 2)
         self.assertFalse(any("-runTests" in cmd for cmd in self.calls))
         self.assertFalse((self.out / "summary.json").exists())
+
+    def test_missing_official_sdk_define_refuses_tests_without_retry(self):
+        self.readiness_missing_udon = True
+        self.assertEqual(self.cli(), 1)
+        self.assertEqual(self.ready_calls, 1)
+        self.assertFalse(any("-runTests" in cmd for cmd in self.calls))
+        self.assertFalse((self.out / "summary.json").exists())
+        with self.assertRaisesRegex(ValueError, "missing UDON define for Standalone"):
+            run.check_sdk_initialization(dict(missingUdonDefine=True, buildTargetGroup="Standalone"))
 
     def test_save_failure_is_not_retried(self):
         self.readiness_failed = True

@@ -58,8 +58,22 @@ public static class WorldCheckAcceptance
     [Serializable]
     private sealed class Readiness
     {
-        public string pipelineClass;
-        public bool waitingForImport, syntheticSave;
+        public string pipelineClass, buildTargetGroup;
+        public bool waitingForImport, syntheticSave, missingUdonDefine;
+    }
+
+    // The verified Worlds SDK 3.10.7 VRC.SDK3.Editor assembly has a UDON
+    // defineConstraint. Merely resolving packages is not the official SDK initialization.
+    // Diagnose only that known version and the active target; never set the defines here.
+    private static string MissingUdonTarget()
+    {
+        if (Version("com.vrchat.worlds") != "3.10.7") return null;
+        var group = BuildPipeline.GetBuildTargetGroup(EditorUserBuildSettings.activeBuildTarget);
+        if (group == BuildTargetGroup.Unknown) return null;
+        var named = UnityEditor.Build.NamedBuildTarget.FromBuildTargetGroup(group);
+        string defines = PlayerSettings.GetScriptingDefineSymbols(named);
+        if (Array.Exists((defines ?? "").Split(';'), symbol => symbol.Trim() == "UDON")) return null;
+        return group.ToString();
     }
 
     // Called in a fresh Editor process after the first import. Some Editor versions
@@ -84,6 +98,16 @@ public static class WorldCheckAcceptance
         }
         if (pipeline == null)
         {
+            string missingTarget = MissingUdonTarget();
+            if (missingTarget != null)
+            {
+                Debug.LogWarning("WorldCheck readiness: official Worlds SDK 3.10.7 UDON define is absent for " +
+                    missingTarget + ". Initialize the isolated blank Worlds template via the SDK first.");
+                File.WriteAllText(marker, JsonUtility.ToJson(new Readiness {
+                    missingUdonDefine = true, buildTargetGroup = missingTarget
+                }));
+                return;
+            }
             Debug.LogWarning("WorldCheck readiness: SDK scene template MonoScript class is still importing.");
             File.WriteAllText(marker, JsonUtility.ToJson(new Readiness { waitingForImport = true }));
             return;
