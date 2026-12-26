@@ -12,7 +12,15 @@ Use this procedure **before claiming Unity compatibility**. It exercises the del
 
 From the checkout root, first produce the package in a new folder **outside** the checkout. Use a fresh run directory each time; the runner refuses to reuse prior evidence. The generated package version is in package.json. Paths below are examples.
 
-**Windows / PowerShell**
+**Windows quick start / 推荐（PowerShell，无需更改脚本执行策略）**
+
+从仓库根目录运行下面一条命令，将模板和编辑器路径改为你的实际路径。它会在系统临时目录打包并运行整套验收；终端第一行给出独立结果目录。下面是中国版兼容性检查，使用国际版时删掉最后的版本覆盖。
+
+~~~powershell
+py -3 'Tools~/acceptance/start.py' --template 'D:\VCC\BlankWorld' --unity 'E:\SELENE\Tools\Unity\Editor\Unity.exe' --editor-version 2022.3.22f1c1
+~~~
+
+**Windows / PowerShell (explicit output paths)**
 
 ~~~powershell
 $work = Join-Path $env:TEMP ("worldcheck-" + [guid]::NewGuid())
