@@ -66,6 +66,26 @@ namespace WorldCheck.Editor
     }
     internal static class FindingView
     {
+        // Counts are per rule, so renaming or reordering objects does not create false changes.
+        internal static SortedDictionary<string, int> Changes(Report before, Report after)
+        {
+            if (before == null || before.platform != after.platform ||
+                JsonUtility.ToJson(before.settings) != JsonUtility.ToJson(after.settings))
+                return null;
+
+            var changes = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            void Count(string id, int delta)
+            {
+                changes.TryGetValue(id, out var count);
+                count += delta;
+                if (count == 0) changes.Remove(id);
+                else changes[id] = count;
+            }
+            foreach (var row in before.findings) Count(row.id, -1);
+            foreach (var row in after.findings) Count(row.id, 1);
+            return changes;
+        }
+
         internal static bool Matches(Finding f, string severity, string query)
         {
             if (!string.IsNullOrEmpty(severity) && severity != f.severity) return false;
@@ -100,6 +120,8 @@ namespace WorldCheck.Editor
     {
         static readonly string[] Levels = { "全部", "Error", "Warning", "Info" };
         readonly List<Finding> visible = new List<Finding>();
+        SortedDictionary<string, int> changes;
+        bool showChanges = true;
         int level;
         Scene scannedScene;
         ScanSettings settings; Report report; bool android,editing;Vector2 scroll; string error,filter="",disabled="";
@@ -115,6 +137,7 @@ namespace WorldCheck.Editor
         void SceneChanged(Scene previous, Scene current)
         {
             report = null;
+            changes = null;
             visible.Clear();
             Repaint();
         }
@@ -147,15 +170,21 @@ namespace WorldCheck.Editor
                 EditorGUILayout.EndHorizontal();
             }
             if(GUILayout.Button("扫描当前场景 / Scan active scene",GUILayout.Height(32)))Try(()=>{
-                report=null;Prepare();
+                var previous = scannedScene == scene ? report : null;
+                report = null;
+                changes = null;
+                Prepare();
                 // Freeze the settings with the report even if budgets are edited later.
                 var snapshot=JsonUtility.FromJson<ScanSettings>(JsonUtility.ToJson(settings));
-                report=WorldScanner.Scan(scene,snapshot);
+                var nextReport=WorldScanner.Scan(scene,snapshot);
+                changes=FindingView.Changes(previous,nextReport);
+                report=nextReport;
                 scannedScene=scene;});
             if(!string.IsNullOrEmpty(error))EditorGUILayout.HelpBox(error,MessageType.Warning);
             if(report!=null){
                 EditorGUILayout.Space();EditorGUILayout.LabelField("上次扫描 / "+report.scene+" · "+report.platform+" · "+report.findings.Count+" 条",EditorStyles.boldLabel);
                 var m=report.metrics;EditorGUILayout.LabelField("三角形 "+m.triangles+"   材质 "+m.materials+"   灯光 "+m.realtimeLights+"   镜子 "+m.activeMirrors);
+                DrawChanges();
                 if(GUILayout.Button("导出完整报告 HTML + JSON"))Try(()=>{
                     string path=EditorUtility.OpenFolderPanel("选择本地报告目录","","");if(path!=""){string dir=Output.Save(report,path);EditorUtility.RevealInFinder(Path.Combine(dir,"report.html"));}});
                 level=GUILayout.Toolbar(level, Levels);
@@ -181,7 +210,35 @@ namespace WorldCheck.Editor
                         var obj=FindingView.Resolve(scannedScene,f.instanceId);if(obj){Selection.activeObject=obj;EditorGUIUtility.PingObject(obj);}else ShowNotification(new GUIContent("请重新扫描"));}
                 }
                 if(report.findings.Count==0)EditorGUILayout.HelpBox("未发现已启用规则的问题。仍需客户端及头显实测。",MessageType.Info);
+                else if(visible.Count==0)EditorGUILayout.HelpBox("当前筛选条件下没有匹配结果。",MessageType.Info);
             }EditorGUILayout.EndScrollView();
+        }
+        void DrawChanges()
+        {
+            if (changes == null)
+            {
+                EditorGUILayout.LabelField("使用相同设置再次扫描，可对比各规则的数量变化。", EditorStyles.wordWrappedMiniLabel);
+                return;
+            }
+            if (changes.Count == 0)
+            {
+                EditorGUILayout.LabelField("与上次扫描相比，各规则数量不变。", EditorStyles.miniLabel);
+                return;
+            }
+            showChanges = EditorGUILayout.Foldout(showChanges, $"与上次扫描相比 · {changes.Count} 条规则数量变化", true);
+            if (!showChanges) return;
+            foreach (var change in changes)
+            {
+                EditorGUILayout.BeginHorizontal();
+                GUILayout.Label($"{change.Key}   {change.Value:+0;-0;0}");
+                if (GUILayout.Button("查看当前结果", EditorStyles.miniButton, GUILayout.Width(110)))
+                {
+                    level = 0;
+                    filter = change.Key;
+                    GUI.FocusControl(null);
+                }
+                EditorGUILayout.EndHorizontal();
+            }
         }
         static int Edit(string label,int value){return EditorGUILayout.IntField(label,value);}
         void Prepare(){settings.disabledWarnings=Array.ConvertAll((disabled??"").Split(new[]{','},StringSplitOptions.RemoveEmptyEntries),s=>s.Trim().ToUpperInvariant());settings.Validate();}

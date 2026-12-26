@@ -1,4 +1,4 @@
-# WorldCheck for VRChat · review build 1.1.0
+# WorldCheck for VRChat · review build 1.2.0
 
 A read-only preflight for an active Unity scene in a VRChat Worlds project. It creates a local inventory, links findings to the hierarchy, and exports self-contained HTML and JSON without uploading your scene. It is independent of VRChat.
 
@@ -7,6 +7,12 @@ A read-only preflight for an active Unity scene in a VRChat Worlds project. It c
 Use the Unity version recommended by [VRChat](https://creators.vrchat.com/sdk/upgrade/current-unity-version/) (2022.3.22f1 on the documentation checked) and an existing Worlds SDK 3.x project. Extract the ZIP so the manifest is at `Packages/com.pasukalu.worldcheck/package.json`, **or** select the TGZ via **Window → Package Manager → + → Add package from tarball**. Do not use both. The manifest includes VPM dependency metadata; there is no hosted VPM listing.
 
 Open **Tools → WorldCheck → World Inspector**. Choose PC for desktop or PCVR streaming, Android for standalone Android. Click **Scan active scene**, combine a severity filter with a rule ID, path or message search, then use **定位** for one object or **选中匹配对象** for all distinct matching objects still in the active scene. Exports include all findings from the scan. Changing active scenes clears the results. Explicitly save preferences to persist them in this project on this machine. Profile selection does not change import settings or build target. Reports preserve names and hierarchy paths; review before sharing.
+
+### Compare scans
+
+Scan again in the same active scene with unchanged settings to see the net count change per rule. For example, WC010 −2 means two fewer missing mesh findings. **查看当前结果** replaces the filters with that rule ID. A new issue can offset a resolved one, so unchanged counts do not establish object-level equivalence. The comparison stays in the window. Exports contain only the complete current scan.
+
+### Demo
 
 Save or close any untitled scenes first. **Tools → WorldCheck → Open unsaved demo scene** explicitly creates and activates a new, additive, unsaved scene. Scan for WC001 and WC010; discard only the demo scene after trying it. No scan edits the scene.
 

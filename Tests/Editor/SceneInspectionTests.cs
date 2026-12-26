@@ -119,6 +119,39 @@ namespace WorldCheck.Verification
             Assert.That(scene.path, Is.Empty);
         }
 
+        [Test] public void Rescan_ReportsNetChangesByRuleIncludingDisappearingFindings()
+        {
+            var empty = Scan();
+            Assert.That(FindingView.Changes(null, empty), Is.Null);
+            var first = ObjectAt("First", Anchor);
+            first.AddComponent<MeshFilter>();
+            first.AddComponent<MeshRenderer>();
+            var second = ObjectAt("Second", Anchor);
+            second.AddComponent<MeshFilter>();
+            second.AddComponent<MeshRenderer>();
+            var broken = Scan();
+            var added = FindingView.Changes(empty, broken);
+            Assert.That(added["WC010"], Is.EqualTo(2));
+            Assert.That(added.ContainsKey("WC001"), Is.False);
+            first.name = "Renamed";
+            second.transform.SetAsFirstSibling();
+            Assert.That(FindingView.Changes(broken, Scan()), Is.Empty);
+            UnityEngine.Object.DestroyImmediate(first);
+            UnityEngine.Object.DestroyImmediate(second);
+            Assert.That(FindingView.Changes(broken, Scan())["WC010"], Is.EqualTo(-2));
+            Assert.That(broken.findings.Count(f => f.id == "WC010"), Is.EqualTo(2));
+        }
+
+        [Test] public void Rescan_DoesNotCompareDifferentBudgetsPlatformsOrDisabledRules()
+        {
+            var before = Scan();
+            var settings = new ScanSettings { triangles = 100 };
+            Assert.That(FindingView.Changes(before, WorldScanner.Scan(scene, settings)), Is.Null);
+            Assert.That(FindingView.Changes(before, WorldScanner.Scan(scene, ScanSettings.Android())), Is.Null);
+            var muted = new ScanSettings { disabledWarnings = new[] { "WC010" } };
+            Assert.That(FindingView.Changes(before, WorldScanner.Scan(scene, muted)), Is.Null);
+        }
+
         [Test] public void SeverityAndSearch_CombineWithoutChangingTheFullReport()
         {
             var report = new Report { settings = new ScanSettings() };
