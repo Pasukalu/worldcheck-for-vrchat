@@ -149,6 +149,40 @@ namespace WorldCheck.Verification
             Assert.That(Has(Scan(), "WC009"), Is.False);
         }
 
+        [Test] public void TextMeshSuppliesGeometryWithoutMeshFilter_OrdinaryRendererStillWarns()
+        {
+            var label = ObjectAt("World sign", Anchor);
+            label.AddComponent<TextMesh>().text = "Welcome";
+            Assert.That(label.GetComponent<MeshRenderer>(), Is.Not.Null);
+            Assert.That(label.GetComponent<MeshFilter>(), Is.Null);
+            var broken = ObjectAt("Missing geometry", Anchor);
+            broken.AddComponent<MeshRenderer>();
+
+            var report = Scan();
+            Assert.That(report.metrics.renderers, Is.EqualTo(2), "both renderers still count");
+            CollectionAssert.AreEquivalent(new[] { broken.GetInstanceID() },
+                report.findings.Where(f => f.id == "WC010").Select(f => f.instanceId).ToArray());
+        }
+
+        [Test] public void MeshFilterExcludedFromBuild_DoesNotSupplyTriangleInventoryOrGeometry()
+        {
+            var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            SceneManager.MoveGameObjectToScene(cube, scene);
+            var filter = cube.GetComponent<MeshFilter>();
+            var flags = filter.hideFlags;
+            try
+            {
+                var normal = Scan();
+                Assert.That(normal.metrics.triangles, Is.GreaterThan(0));
+                Assert.That(Has(normal, "WC010"), Is.False);
+                filter.hideFlags = flags | HideFlags.DontSaveInBuild;
+                var excluded = Scan();
+                Assert.That(excluded.metrics.triangles, Is.Zero);
+                Assert.That(excluded.findings.Any(f => f.id == "WC010" && f.instanceId == cube.GetInstanceID()), Is.True);
+            }
+            finally { filter.hideFlags = flags; }
+        }
+
         [Test] public void MissingRenderMeshAndColliderMesh_AreDistinctFromMissingScripts()
         {
             var ob = ObjectAt("No mesh", Anchor);
