@@ -1,5 +1,6 @@
 """Host-only regression tests for the runner; the fake executable is not Unity."""
 import contextlib
+from html import escape
 import io
 import json
 from pathlib import Path
@@ -12,6 +13,34 @@ from unittest import mock
 from xml.etree import ElementTree as ET
 
 import run
+
+
+
+def synthetic_report(path, red):
+    """Independent fixture; use exact report layout with escaped Unicode/details."""
+    name = "WorldCheckRed" if red else "WorldCheckGreen"
+    findings = [
+        dict(id="WC001", severity="Error", blocking=True, message="Missing descriptor", path=""),
+        dict(id="WC010", severity="Warning", blocking=False, message='No mesh <&> "光🌙"',
+             path="Synthetic/空 <&>\nline")
+    ] if red else []
+    report = dict(schema="worldcheck/1", scene=name, platform="PC", findings=findings,
+                  metrics={"triangles": 0}, settings={"platform": "PC"})
+    run.write_json(path / "report.json", report)
+    html_rows = []
+    for f in findings:
+        html_rows.append("<li><strong>" + escape(f["severity"]) + " · " + escape(f["id"])
+                         + "</strong><br>" + escape(f["message"]) + "<br><small>"
+                         + escape(f["path"]) + "</small></li>")
+    if not findings:
+        html_rows.append("<li>No enabled rule reported an issue.</li>")
+    html = ("<main><h1>" + name + "</h1><p>Profile: PC · " + str(len(findings)) +
+            " findings · Blocking findings: " + ("present" if red else "none") +
+            "</p><ol>" + "".join(html_rows) + "</ol><h2>Inventory</h2><pre>" +
+            escape(json.dumps(report["metrics"])) + "</pre><h2>Settings used</h2><pre>" +
+            escape(json.dumps(report["settings"])) + "</pre></main>")
+    (path / "report.html").write_text(html, encoding="utf-8")
+    return html
 
 
 class RunnerTests(unittest.TestCase):
@@ -39,7 +68,7 @@ class RunnerTests(unittest.TestCase):
         self.out = self.root / "unique evidence"
         self.args = [str(Path(run.__file__).resolve()), "--unity", sys.executable, "--template",
                      str(self.template), "--output", str(self.out), "--package", str(self.archive)]
-        self.omit_named = None
+        self.omit_named = self.bad_html = None
         self.omit_case = self.skip = self.same_red = self.bad_version = self.early_exit = False
         self.calls = []
 
@@ -89,9 +118,9 @@ class RunnerTests(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 1)
         report = Path(value("-wcOutput")) / "WorldCheck-fresh"
         report.mkdir(parents=True)
-        findings = [dict(id="WC001", blocking=True), dict(id="WC010", blocking=False)] if red or self.same_red else []
-        run.write_json(report / "report.json", dict(schema="worldcheck/1", scene=scene, platform="PC", findings=findings))
-        (report / "report.html").write_text(scene, encoding="utf-8")
+        html = synthetic_report(report, red or self.same_red)
+        if self.bad_html == ("red" if red else "green"):
+            (report / "report.html").write_text(html.replace("Profile: PC", "Profile: Android"), encoding="utf-8")
         return subprocess.CompletedProcess(cmd, int(red))
 
     def test_complete_cli_and_no_template_mutation(self):
@@ -120,6 +149,52 @@ class RunnerTests(unittest.TestCase):
         self.same_red = True
         self.assertEqual(self.cli(), 1)
         self.assertFalse((self.out / "summary.json").exists())
+
+    def test_inconsistent_html_red_rejected(self):
+        self.bad_html = "red"
+        self.assertEqual(self.cli(), 1)
+        self.assertFalse((self.out / "summary.json").exists())
+
+    def test_inconsistent_html_green_rejected(self):
+        self.bad_html = "green"
+        self.assertEqual(self.cli(), 1)
+        self.assertFalse((self.out / "summary.json").exists())
+
+    def test_html_semantics_match_json_and_reject_mutations(self):
+        directory = self.root / "reports"
+        path = directory / "WorldCheck-synthetic"
+        path.mkdir(parents=True)
+        html_file = path / "report.html"
+        red = synthetic_report(path, True)
+        self.assertEqual(run.verify_scan(directory, True), ["WC001", "WC010"])
+        mutations = [
+            ("Profile: PC", "Profile: Android"),
+            ("2 findings", "999 findings"),
+            ("findings: present", "findings: none"),
+            ("<h1>WorldCheckRed</h1>", "<h1>Wrong</h1><p>WorldCheckRed</p>"),
+            ("Error · WC001", "Error · WC002"),
+            ("Warning · WC010", "Info · WC010"),
+            ("No mesh", "Other message"),
+            ("Synthetic/空", "Another path"),
+            ("<small>", "<span>"),
+            ("<li><strong>Error · WC001</strong><br>Missing descriptor<br><small></small></li>", ""),
+            ("triangles", "mismatchedMetric"),
+            ("&quot;PC&quot;", "&quot;Android&quot;"),
+        ]
+        for before, after in mutations:
+            with self.subTest(before=before):
+                self.assertIn(before, red)
+                html_file.write_text(red.replace(before, after), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    run.verify_scan(directory, True)
+        green = synthetic_report(path, False)
+        self.assertEqual(run.verify_scan(directory, False), [])
+        for before, after in [("0 findings", "2 findings"), ("findings: none", "findings: present"),
+                              ("No enabled rule reported an issue.", "Unexpected finding")]:
+            with self.subTest(before=before):
+                html_file.write_text(green.replace(before, after), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    run.verify_scan(directory, False)
 
     def test_editor_exit_one_without_report_rejected(self):
         self.early_exit = True
