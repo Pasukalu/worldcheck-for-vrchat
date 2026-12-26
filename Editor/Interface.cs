@@ -27,11 +27,25 @@ namespace WorldCheck.Editor
     public sealed class BuildGate:IVRCSDKBuildRequestedCallback
     {
         public int callbackOrder {get { return -100; }}
+        // The SDK callback identifies the build kind, not a selected Scene. Only block
+        // when the active scene is the unambiguous single loaded authoring scene.
+        internal static bool CanInspectScene(Scene scene,int loadedCount,bool prefabStageOpen)
+        {
+            return loadedCount==1 && !prefabStageOpen && scene.IsValid() && scene.isLoaded &&
+                !EditorSceneManager.IsPreviewScene(scene);
+        }
         public bool OnBuildRequested(VRCSDKRequestedBuildType type)
         {
-            if(type!=VRCSDKRequestedBuildType.Scene||!Preferences.Gate)return true;
+            if(type!=VRCSDKRequestedBuildType.Scene)return true;
             try {
-                var r=WorldScanner.Scan(SceneManager.GetActiveScene(),Preferences.Get(EditorUserBuildSettings.activeBuildTarget==BuildTarget.Android));
+                if(!Preferences.Gate)return true;
+                var scene=SceneManager.GetActiveScene();
+                if(!CanInspectScene(scene,SceneManager.loadedSceneCount,PrefabStageUtility.GetCurrentPrefabStage()!=null))
+                {
+                    Debug.LogWarning("WorldCheck skipped the optional build gate: no unambiguous single loaded authoring scene. Inspect the intended world scene before building.");
+                    return true;
+                }
+                var r=WorldScanner.Scan(scene,Preferences.Get(EditorUserBuildSettings.activeBuildTarget==BuildTarget.Android));
                 if(r.HasBlockers){Debug.LogError("WorldCheck: check WC001/WC002 in Tools > WorldCheck > World Inspector. Disable the optional gate in the inspector to bypass.");return false;}
             } catch(Exception e){Debug.LogWarning("WorldCheck scan incomplete (non-blocking): "+e.Message);}
             return true;

@@ -49,6 +49,13 @@ namespace WorldCheck.Editor
             // Refresh query poses after editor transform drags; no time step, asset writes or scene edits.
             Physics.SyncTransforms();
             var r=new Report{scene=scene.name,platform=settings.platform,settings=settings};
+            // A VPM preview can have a different installed package version from the source baseline.
+            // Provenance is optional: a metadata-query failure must not prevent scanning.
+            try {
+                var package=UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(WorldScanner).Assembly);
+                if(package!=null && package.name=="com.pasukalu.worldcheck" && !string.IsNullOrWhiteSpace(package.version))
+                    r.version=package.version;
+            } catch(Exception) { /* retain the baseline Report.version */ }
             var m=r.metrics;
             var colliders=new List<Collider>();
             var descriptors=new List<Component>();
@@ -158,24 +165,39 @@ namespace WorldCheck.Editor
             }
             r.Add(rule,PathOf(t),t.gameObject.GetInstanceID(),r.settings.supportDepth+" m; triggers excluded");
         }
+        // Each yielded property is the current iterator position, valid until the next MoveNext.
+        // Managed-reference IDs are scoped to a serialized host, so never share this set between components.
+        internal static IEnumerable<SerializedProperty> VisibleFields(SerializedProperty prop)
+        {
+            HashSet<long> visited=null;
+            bool descend=true;
+            while(prop.NextVisible(descend))
+            {
+                descend=prop.propertyType==SerializedPropertyType.Generic;
+                if(prop.propertyType==SerializedPropertyType.ManagedReference)
+                {
+                    if(visited==null)visited=new HashSet<long>();
+                    // SerializeReference can form cyclic or shared graphs; inspect each object once.
+                    descend=visited.Add(prop.managedReferenceId);
+                }
+                if(prop.isArray && prop.propertyType!=SerializedPropertyType.String)
+                {
+                    string type=prop.arrayElementType;
+                    if(type=="UInt8"||type=="SInt8"||type=="char"||type=="float"||type=="int"||type=="string")descend=false;
+                }
+                yield return prop;
+            }
+        }
         static void InspectRefs(Component c,Action<string,string> add)
         {
             using(var so=new SerializedObject(c))
             using(var prop=so.GetIterator())
             {
-                // Walk visible object-reference fields; skip flat strings/primitive arrays incl. large Udon bytecode.
-                bool descend=true;
-                while(prop.NextVisible(descend))
+                foreach(var field in VisibleFields(prop))
                 {
-                    descend=prop.propertyType==SerializedPropertyType.Generic || prop.propertyType==SerializedPropertyType.ManagedReference;
-                    if(prop.isArray && prop.propertyType!=SerializedPropertyType.String)
-                    {
-                        string type=prop.arrayElementType;
-                        if(type=="UInt8"||type=="SInt8"||type=="char"||type=="float"||type=="int"||type=="string")descend=false;
-                    }
-                    if(prop.propertyType==SerializedPropertyType.ObjectReference && prop.propertyPath!="m_Script" &&
-                        !prop.objectReferenceValue && prop.objectReferenceInstanceIDValue!=0)
-                        add("WC004",c.GetType().Name+"."+prop.propertyPath);
+                    if(field.propertyType==SerializedPropertyType.ObjectReference && field.propertyPath!="m_Script" &&
+                        !field.objectReferenceValue && field.objectReferenceInstanceIDValue!=0)
+                        add("WC004",c.GetType().Name+"."+field.propertyPath);
                 }
             }
         }
