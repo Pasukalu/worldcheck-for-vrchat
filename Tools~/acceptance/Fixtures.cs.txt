@@ -2,7 +2,6 @@
 using System;
 using System.IO;
 using UnityEditor;
-using UnityEditor.PackageManager;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -18,7 +17,7 @@ public static class WorldCheckAcceptance
 
     private static string Version(string name)
     {
-        var info = PackageInfo.FindForAssetPath("Packages/" + name + "/package.json");
+        var info = UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/" + name + "/package.json");
         if (info == null || info.name != name) throw new InvalidOperationException("Missing package: " + name);
         return info.version;
     }

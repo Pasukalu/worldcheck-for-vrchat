@@ -1,8 +1,22 @@
 {
   "name": "Pasukalu.WorldCheck.Editor.Tests",
   "rootNamespace": "WorldCheck.Verification",
-  "references": ["Pasukalu.WorldCheck.Editor"],
-  "includePlatforms": ["Editor"],
-  "optionalUnityReferences": ["TestAssemblies"],
-  "autoReferenced": false
+  "references": [
+    "Pasukalu.WorldCheck.Editor",
+    "VRC.SDKBase.Editor",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ],
+  "autoReferenced": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll",
+    "VRCSDKBase-Editor.dll"
+  ]
 }
