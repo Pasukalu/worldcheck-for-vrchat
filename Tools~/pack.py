@@ -1,34 +1,98 @@
-"""Reproduce ZIP/TGZ from package source. Uses only Python 3 standard library."""
-import argparse,gzip,hashlib,io,json,os,pathlib,tarfile,uuid,zipfile
-P=pathlib.Path(__file__).resolve().parents[1]
-def meta(rel, folder):
-    guid=uuid.uuid5(uuid.NAMESPACE_URL,'com.pasukalu.worldcheck/'+rel).hex
-    ext=pathlib.PurePosixPath(rel).suffix
-    body='fileFormatVersion: 2\nguid: '+guid+'\n'
-    if folder: body+='folderAsset: yes\n'
-    kind='DefaultImporter' if folder else {'.cs':'MonoImporter','.asmdef':'AssemblyDefinitionImporter','.md':'TextScriptImporter'}.get(ext,'DefaultImporter')
-    if rel=='package.json': kind='PackageManifestImporter'
-    body+=kind+':\n  externalObjects: {}\n'
-    if kind=='MonoImporter':body+='  serializedVersion: 2\n  defaultReferences: []\n  executionOrder: 0\n  icon: {instanceID: 0}\n'
-    return (body+'  userData: \n  assetBundleName: \n  assetBundleVariant: \n').encode()
-def main():
-    ap=argparse.ArgumentParser();ap.add_argument('destination',type=pathlib.Path);a=ap.parse_args()
-    out=a.destination.resolve()
-    if out==P or P in out.parents: raise SystemExit('Choose an output directory outside the package.')
-    out.mkdir(parents=True,exist_ok=True); files={}
-    for p in sorted(P.rglob('*')):
-        rel=p.relative_to(P).as_posix()
-        if any(x.startswith('.') or x=='__pycache__' for x in p.relative_to(P).parts) or p.is_symlink(): continue
-        if p.is_file():files[rel]=p.read_bytes()
-        if not any(x.endswith('~') for x in p.relative_to(P).parts) and p.suffix!='.meta' and not pathlib.Path(str(p)+'.meta').exists():files[rel+'.meta']=meta(rel,p.is_dir())
-    ver=json.loads(files['package.json'])['version']
-    paths=[out/('WorldCheck-for-VRChat-'+ver+'.zip'),out/('com.pasukalu.worldcheck-'+ver+'.tgz')]
-    with zipfile.ZipFile(paths[0],'w') as z:
-        for name,data in sorted(files.items()):
-            entry=zipfile.ZipInfo(name,date_time=(2020,1,1,0,0,0));entry.compress_type=zipfile.ZIP_DEFLATED;entry.create_system=3;entry.external_attr=(0o100755 if name.endswith('.sh') else 0o100644)<<16;z.writestr(entry,data)
-    with paths[1].open('wb') as dest,gzip.GzipFile(filename='',mode='wb',fileobj=dest,mtime=0) as gz,tarfile.open(mode='w',fileobj=gz) as tf:
-        for name,data in sorted(files.items()):
-            info=tarfile.TarInfo('package/'+name);info.size=len(data);info.mode=0o755 if name.endswith('.sh') else 0o644;tf.addfile(info,io.BytesIO(data))
-    for p in paths: print(hashlib.sha256(p.read_bytes()).hexdigest(),p.name)
-if __name__=='__main__':main()
+"""Build reproducible package archives from an explicitly scoped Git checkout."""
+import argparse
+import gzip
+import hashlib
+import io
+import json
+from pathlib import Path, PurePosixPath
+import subprocess
+import tarfile
+import zipfile
 
+ROOT = Path(__file__).resolve().parents[1]
+ROOT_FILES = {"AGENTS.md", "LICENSE", "README.md", "package.json"}
+DOCS = {"English.md", "QA-matrix.md", "Rules.md", "Sample-report.html",
+        "Verification.md", "Read-a-report.md", "android-budget.json", "Distribution.md"}
+TOOLS = {"CoreFixture.cs", "pack.py", "report-smoke.py", "test-core.sh",
+         "vpm.py", "vpm_test.py"}
+
+
+def is_package_path(name):
+    # This is a distributable Unity package, not a backup of a project.
+    path = PurePosixPath(name.removesuffix(".meta"))
+    if path.as_posix() in ROOT_FILES or path.as_posix() in ("Editor", "Tests", "Tests/Editor"):
+        return True
+    if path.parent == PurePosixPath("Documentation~"):
+        return path.name in DOCS
+    if path.parent == PurePosixPath("Tools~"):
+        return path.name in TOOLS
+    if path.parts[:1] == ("Editor",) or path.parts[:2] == ("Tests", "Editor"):
+        return path.suffix in {".cs", ".asmdef"} or (name.endswith(".meta") and not path.suffix)
+    return False
+
+
+def package_files():
+    if not (ROOT / ".git").exists():
+        raise ValueError("Build from a Git checkout so untracked content cannot enter the package.")
+    names = subprocess.check_output(
+        ["git", "-C", str(ROOT), "ls-files", "-z"]).decode("utf-8").split("\0")
+    result = {}
+    for name in filter(is_package_path, filter(None, names)):
+        p = ROOT / name
+        if p.resolve() != p or not p.is_file():
+            raise ValueError(f"Not a regular package file: {name}")
+        result[name] = p.read_bytes()
+    for name in ROOT_FILES:
+        if name not in result:
+            raise ValueError(f"Missing tracked package file: {name}")
+    for name in result:
+        if name.endswith(".meta") or any(x.endswith("~") for x in PurePosixPath(name).parts):
+            continue
+        if name + ".meta" not in result:
+            raise ValueError(f"Missing tracked Unity metadata for {name}")
+        for parent in PurePosixPath(name).parents:
+            if parent != PurePosixPath(".") and str(parent) + ".meta" not in result:
+                raise ValueError(f"Missing tracked Unity folder metadata for {parent}")
+    return result
+
+
+def write_zip(path, files):
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in sorted(files.items()):
+            entry = zipfile.ZipInfo(name, date_time=(2020, 1, 1, 0, 0, 0))
+            entry.compress_type = zipfile.ZIP_DEFLATED
+            entry.create_system = 3
+            entry.external_attr = (0o100755 if name.endswith(".sh") else 0o100644) << 16
+            archive.writestr(entry, data)
+
+
+def output_dir(destination):
+    out = destination.resolve()
+    if out == ROOT or ROOT in out.parents:
+        raise ValueError("Choose an output directory outside the package.")
+    out.mkdir(parents=True, exist_ok=True)
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("destination", type=Path)
+    out = output_dir(ap.parse_args().destination)
+    files = package_files()
+    version = json.loads(files["package.json"])["version"]
+    zip_path = out / f"WorldCheck-for-VRChat-{version}.zip"
+    tgz_path = out / f"com.pasukalu.worldcheck-{version}.tgz"
+    write_zip(zip_path, files)
+    with tgz_path.open("wb") as dst, gzip.GzipFile(filename="", mode="wb", fileobj=dst, mtime=0) as gz:
+        with tarfile.open(mode="w", fileobj=gz) as archive:
+            for name, data in sorted(files.items()):
+                entry = tarfile.TarInfo("package/" + name)
+                entry.size = len(data)
+                entry.mode = 0o755 if name.endswith(".sh") else 0o644
+                archive.addfile(entry, io.BytesIO(data))
+    for path in (zip_path, tgz_path):
+        print(hashlib.sha256(path.read_bytes()).hexdigest(), path.name)
+
+
+if __name__ == "__main__":
+    main()
