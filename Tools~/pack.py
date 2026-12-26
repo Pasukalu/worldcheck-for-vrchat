@@ -12,7 +12,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 ROOT_FILES = {"AGENTS.md", "LICENSE", "README.md", "package.json"}
 DOCS = {"English.md", "QA-matrix.md", "Rules.md", "Sample-report.html",
-        "Verification.md", "Read-a-report.md", "android-budget.json", "Distribution.md"}
+        "Verification.md", "Read-a-report.md", "android-budget.json", "Distribution.md",
+        "Unity-Acceptance.md"}
 TOOLS = {"CoreFixture.cs", "pack.py", "report-smoke.py", "test-core.sh",
          "vpm.py", "vpm_test.py"}
 

@@ -39,6 +39,7 @@ class RunnerTests(unittest.TestCase):
         self.out = self.root / "unique evidence"
         self.args = [str(Path(run.__file__).resolve()), "--unity", sys.executable, "--template",
                      str(self.template), "--output", str(self.out), "--package", str(self.archive)]
+        self.omit_named = None
         self.omit_case = self.skip = self.same_red = self.bad_version = self.early_exit = False
         self.calls = []
 
@@ -61,7 +62,7 @@ class RunnerTests(unittest.TestCase):
             root = ET.Element("test-run", result="Passed")
             suite = ET.SubElement(root, "test-suite", type="Assembly", name=run.ASSEMBLY + ".dll")
             for i, method in enumerate(sorted(run.BASELINE)):
-                if i or not self.omit_case:
+                if (i or not self.omit_case) and method != self.omit_named:
                     ET.SubElement(suite, "test-case", methodname=method,
                                   result="Skipped" if self.skip and not i else "Passed")
             ET.ElementTree(root).write(value("-testResults"), encoding="utf-8")
@@ -95,12 +96,20 @@ class RunnerTests(unittest.TestCase):
 
     def test_complete_cli_and_no_template_mutation(self):
         self.assertEqual(self.cli(), 0)
-        self.assertEqual(run.read_json(self.out / "summary.json")["editmode_passed"], 13)
+        self.assertEqual(run.read_json(self.out / "summary.json")["editmode_passed"], 17)
         self.assertEqual(len(self.calls), 5)
         self.assertEqual(run.read_json(self.pkgdir / "manifest.json"), {"dependencies": {}})
 
     def test_absent_case_rejected(self):
         self.omit_case = True
+        self.assertEqual(self.cli(), 1)
+
+    def test_missing_new_inspector_case_rejected(self):
+        self.omit_named = "LocateRejectsForeignScenesAndMovedOrDestroyedObjects"
+        self.assertEqual(self.cli(), 1)
+
+    def test_missing_new_scanner_case_rejected(self):
+        self.omit_named = "TextMeshSuppliesGeometryWithoutMeshFilter_OrdinaryRendererStillWarns"
         self.assertEqual(self.cli(), 1)
 
     def test_skipped_sdk_case_rejected(self):

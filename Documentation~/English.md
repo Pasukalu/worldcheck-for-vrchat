@@ -12,6 +12,8 @@ Start with a working VRChat Worlds SDK 3.x project; for a new project, use [Crea
 2. In Unity, choose **Window → Package Manager → + → Add package from disk**. Select the extracted `package.json` next to `Editor/`. [Unity loads the package from that folder](https://docs.unity3d.com/2022.3/Documentation/Manual/upm-ui-local.html), so leave it in place. If you already have a WorldCheck `.tgz` built from this repository, use **Add package from tarball** instead. Install only once.
 3. Wait for compilation. No WorldCheck menu? First check the Unity Console for compile errors, confirm the Worlds SDK is installed, and verify that the selected package is `com.pasukalu.worldcheck`.
 
+For developers: [prepare a local VCC preview](Distribution.md) (not a published listing) or [run the isolated Unity acceptance workflow](Unity-Acceptance.md) from a Git checkout. Unity Editor compatibility remains unverified.
+
 ## A three-minute first scan (after installation)
 
 1. In Edit mode choose **Tools → WorldCheck → Open unsaved demo scene**. This explicitly creates an additive scene, makes it active and opens the inspector; your other scenes stay open. Select **PC / PCVR**, leave the optional build gate off, and click **Scan active scene**.

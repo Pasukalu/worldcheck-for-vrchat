@@ -10,6 +10,7 @@
 
 - 从一个能编译的 **VRChat Worlds** 项目开始；第一次做地图，先用 [Creator Companion](https://vcc.docs.vrchat.com/) 配置项目。此版面向 Unity 2022.3 和 Worlds SDK 3.x；Unity 补丁版本以 [VRChat 官方说明](https://creators.vrchat.com/sdk/upgrade/current-unity-version/) 为准。
 - 在本仓库点 **Code → Download ZIP**，解压到**项目外**的固定目录。在 Unity 打开 **Window → Package Manager → + → Add package from disk**，选解压目录中与 `Editor/` 同级的 `package.json`，等待编译。保留该目录：[Unity 会从这个位置加载包](https://docs.unity3d.com/2022.3/Documentation/Manual/upm-ui-local.html)。
+- 开发者可以在本机生成并核验 [VCC 预览安装包](Documentation~/Distribution.md)（未发布在线仓库）。真正的 Unity 兼容性还需完成 [独立验收](Documentation~/Unity-Acceptance.md)。
 - 已经有用本仓库脚本打包的 `.tgz`？可改用 **Add package from tarball**，不必再装源码。不要同时装两份。第一次建议用空白或可丢弃的 Worlds 项目。
 
 ## 三分钟：看到问题，定位对象，再看它消失

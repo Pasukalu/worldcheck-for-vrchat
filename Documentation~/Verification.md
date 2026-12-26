@@ -4,7 +4,7 @@ This package has three different verification layers. A successful lower layer i
 
 ## Evidence for this build
 
-On a Linux cloud host, Microsoft .NET SDK 8.0.408 compiled the original core and file writers: **180 assertions passed**, and a separate Python parser accepted two real HTML/JSON report exports. Roslyn parsed all nine C# files under C# 8 (zero syntax errors; no Unity symbol binding). Thirteen Unity EditMode cases ship as source, not executed here. Unity Editor was not installed; the official Linux 2022.3.22f1 download timed out. No Unity import, VRChat SDK Build & Test, ClientSim, two-client session or PICO headset run is claimed. See [independent QA matrix](QA-matrix.md).
+On a Linux cloud host, Microsoft .NET SDK 8.0.408 compiled the original core and file writers: **180 assertions passed**, and a separate Python parser accepted two real HTML/JSON report exports. Roslyn parsed all nine C# files under C# 8 (zero syntax errors; no Unity symbol binding). For the integrated preview, the same SDK reran **231 core assertions** and the report checks successfully from both the checkout and the cold-extracted package. A C# 8 syntax-only parse checked 11 sources, including the acceptance fixture; the VPM builder's 4 tests and the acceptance orchestration's 11 simulated-Editor tests passed. Two independently built ZIP/TGZ pairs were byte-identical within each format, matched file-for-file across formats (48 package files and 18 unique Unity GUIDs), and contained all seventeen Unity EditMode cases. **None of those Unity cases have been executed here.** Unity Editor was not installed; the official Linux 2022.3.22f1 download timed out. No Unity import, VRChat SDK Build & Test, ClientSim, two-client session or PICO headset run is claimed. See [independent QA matrix](QA-matrix.md).
 
 ## 1. Cross-platform core (no Unity or VRChat)
 
@@ -28,7 +28,7 @@ Use a disposable Worlds 3.x project and the officially supported Unity editor. I
 
 Open **Window → General → Test Runner → EditMode** and run **Pasukalu.WorldCheck.Editor.Tests**. Test sources are in `Tests/Editor`. The SDK-dependent tests explicitly skip if their public types cannot be found; **record skips separately**. Most tests use unsaved additive scenes. The two broken-reference fixtures create isolated Assets/__WorldCheckQa_<random> assets in a disposable project, delete only those fixtures, and restore the previous active scene. Do not run authoring tests in a production map project.
 
-For an automated runner, use the same supported Unity with `-batchmode -projectPath "/work/MyWorld" -runTests -testPlatform EditMode -assemblyNames Pasukalu.WorldCheck.Editor.Tests -testResults "/work/WorldCheck-results.xml" -logFile -`. Check both runtime exit state and XML. Empty results or compilation failure are not a pass.
+For the reproducible disposable project, use the [Unity acceptance runner](Unity-Acceptance.md) from a Git checkout. To run the suite directly, use the same supported Unity with `-batchmode -projectPath "/work/MyWorld" -runTests -testPlatform EditMode -assemblyNames Pasukalu.WorldCheck.Editor.Tests -testResults "/work/WorldCheck-results.xml" -logFile -`. Check both runtime exit state and XML. Empty results or compilation failure are not a pass.
 
 **Manual negative control**: in the isolated demo, remove the demo empty mesh renderer, rerun and ensure WC010 disappears; add one active Worlds descriptor and ensure WC001 disappears. Candidate warnings are not success criteria for a rendered world.
 
@@ -49,5 +49,5 @@ ClientSim is helpful for initial spawn/interaction checks. In a local Build & Te
 
 ## Reproducing the package
 
-`python3 Tools~/pack.py /path/outside/the/package` creates both a flat VPM ZIP and a UPM tarball with identical payloads (the tarball uses a leading `package/` directory). Output excludes dotfiles and symbolic links. Unity asset GUIDs and archive metadata are deterministic. Only WorldCheck source, metadata, tests, and handbooks are included; Unity, the VRChat SDK and any licensed world assets are **not** redistributed.
+`python3 Tools~/pack.py /path/outside/the/package` creates both a flat VPM ZIP and a UPM tarball with identical payloads (the tarball uses a leading `package/` directory). Run from a clean Git checkout with Python 3.9+. Output is scoped to tracked, explicitly allowed package files (no symbolic links). Unity asset GUIDs and archive metadata are deterministic. See [local VCC preview preparation](Distribution.md); this is not a public VCC listing. Only WorldCheck source, metadata, tests, and handbooks are included; Unity, the VRChat SDK and any licensed world assets are **not** redistributed.
 

@@ -27,6 +27,10 @@ BASELINE = {
     "GroundInAnotherLoadedScene_DoesNotSupportInspectedSpawn",
     "NullRendererSlot_IsNotGenericDanglingReference",
     "MissingRenderMeshAndColliderMesh_AreDistinctFromMissingScripts",
+    "FiltersDoNotChangeTheFullReportOrItsCounts",
+    "LocateRejectsForeignScenesAndMovedOrDestroyedObjects",
+    "TextMeshSuppliesGeometryWithoutMeshFilter_OrdinaryRendererStillWarns",
+    "MeshFilterExcludedFromBuild_DoesNotSupplyTriangleInventoryOrGeometry",
 }
 
 

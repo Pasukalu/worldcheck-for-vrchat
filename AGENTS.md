@@ -12,11 +12,11 @@ This is an Editor-only Unity package, not a standalone application or a VRChat c
 
 ## Build and verify
 1. Run `sh Tools~/test-core.sh` with .NET SDK (6+) or Mono and Python 3. This compiles the actual Unity-independent model and writes/validates real reports.
-2. Run `python3 Tools~/pack.py /path/to/output` to recreate the local ZIP and UPM TGZ outside the checkout.
-3. In a disposable VCC Worlds project using the officially supported Unity release, install the package and run the 13 EditMode fixtures in Tests/Editor. See Documentation~/Verification.md for steps and testable registration.
+2. Run `python3 Tools~/pack.py /path/to/output` to recreate the local ZIP and UPM TGZ outside the clean Git checkout (Python 3.9+). Run the local preview builder tests in Tools~/vpm_test.py; no online listing or release is published.
+3. In a disposable VCC Worlds project using the officially supported Unity release, install the package and run the 17 EditMode fixtures in Tests/Editor. See Documentation~/Unity-Acceptance.md for isolated execution from a Git checkout. Use Tools~/acceptance/test_runner.py to test orchestration with a simulated Editor; that is not a Unity test.
 4. Test the inspector, batch command and build callback in Unity; then confirm runtime spawn, station and Udon interactions in ClientSim/local clients and profile the target device. Never portray the host-only fixture as actual Unity/VRChat execution.
 
-Baseline executed: 180 pure-core assertions, two real report exports, C#8 source syntax check, independently cold-extracted packages, threshold mutation negative control. Unity compile/import, EditMode, ClientSim, network and headset tests have not run yet.
+Baseline executed: 180 pure-core assertions, two real report exports, C#8 source syntax check, independently cold-extracted packages, threshold mutation negative control. The integrated preview reran 231 pure-core assertions in both the checkout and cold-extracted package, independently validated the two reports, parsed 11 C# sources (syntax-only), and passed the VPM (4 tests) and simulated-Editor acceptance-runner (11 tests) suites. Unity compile/import, EditMode, ClientSim, network and headset tests have not run yet.
 
 ## Recommended next task
 Establish an actual Unity 2022.3 Worlds SDK installation and authoring smoke test before adding rules. Preserve the working pure-core and packaging regression coverage. Resolve genuine compiler/API issues in a focused branch, with a minimal reproduction and specific tests. Keep documentation honest about what was verified.

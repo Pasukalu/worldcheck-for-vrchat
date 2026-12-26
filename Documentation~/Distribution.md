@@ -19,7 +19,7 @@ The build directory must be empty (or not exist), outside the checkout. Only the
 
 1. In a disposable **Worlds** project, remove any existing manual copy of WorldCheck first. Do not use an avatar project or a private production world.
 2. In VCC **Settings → Packages**, enable **Show Pre-Release Packages**. Choose **Add Repository**, enter `http://127.0.0.1:8765/index.json`, and inspect the package identity before accepting.
-3. In **Manage Project**, select `WorldCheck for VRChat` (`com.pasukalu.worldcheck`) and the generated preview version. Open Unity, check for compilation errors, and use **Tools → WorldCheck → World Inspector**. Follow [the acceptance checklist](Verification.md) for tests that cannot run in the packager.
+3. In **Manage Project**, select `WorldCheck for VRChat` (`com.pasukalu.worldcheck`) and the generated preview version. Open Unity, check for compilation errors, and use **Tools → WorldCheck → World Inspector**. Follow [the acceptance checklist](Verification.md) and the [independent Unity acceptance runner](Unity-Acceptance.md) for tests that cannot run in the packager.
 4. To stop testing, remove the package via VCC, remove the local repository from Settings, and stop the server with Ctrl+C. If VCC cannot reach loopback, use the documented manual ZIP/UPM install in [the README](../README.md) instead; this project does not provide a public listing URL.
 
 ## What is verified
