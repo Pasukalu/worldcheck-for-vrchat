@@ -17,7 +17,7 @@ From the checkout root, first produce the package in a new folder **outside** th
 从仓库根目录运行下面一条命令，将模板和编辑器路径改为你的实际路径。它会在系统临时目录打包并运行整套验收；终端第一行给出独立结果目录。下面是中国版兼容性检查，使用国际版时删掉最后的版本覆盖。
 
 ~~~powershell
-py -3 'Tools~/acceptance/start.py' --template 'D:\VCC\BlankWorld' --unity 'E:\SELENE\Tools\Unity\Editor\Unity.exe' --editor-version 2022.3.22f1c1
+py -3 'Tools~/acceptance/start.py' --template 'D:\VCC\BlankWorld' --unity 'D:\UnityChina\Editor\Unity.exe' --editor-version 2022.3.22f1c1
 ~~~
 
 **Windows / PowerShell (explicit output paths)**
@@ -51,7 +51,7 @@ On all platforms, 0 means the complete automated sequence passed, 1 means not ve
 1. Copies only **Packages** and **ProjectSettings** from the specified blank template into a new project. Does not copy Assets, Library, UserSettings or existing scenes. Rejects linked package/settings paths and external file: dependencies in the template manifest. Installs the given tgz by local file dependency and adds com.pasukalu.worldcheck to testables in the **copy**. Does not modify the blank template. Unity/VPM packages stay local: do not upload or redistribute the run directory.
 2. Loads the real SDK and generates two tiny local-only scenes in the copy. Checks the **running** editor and resolved SDK/package versions, not just template metadata.
 3. Runs the full **Pasukalu.WorldCheck.Editor.Tests** assembly (no filter). Checks fresh NUnit XML for all 17 named baseline/preview cases, any additional cases, no skips/failures and no other assembly's tests. See [Unity Test Framework command-line options](https://docs.unity3d.com/Packages/com.unity.test-framework@1.1/manual/reference-command-line.html).
-4. Executes the public **WorldCheck.Editor.Batch.Run** entry point on each scene. Missing descriptor and missing render mesh → exit 1, WC001 and WC010; a descriptor over solid ground with no broken renderer → exit 0, neither finding. Each run must write exactly one matching JSON + HTML report. A nonexistent scene must reach the package, exit 2 and create no report. These are scene-level red/green controls, not a runtime or GPU benchmark.
+4. Executes the public **WorldCheck.Editor.Batch.Run** entry point on each scene. Missing descriptor and missing render mesh → exit 1, WC001 and WC010; a descriptor over solid ground with no broken renderer → exit 0, neither finding. Each run must write exactly one matching JSON + HTML report, including the scene, profile, count, blocker summary, ordered rule/severity/message/path fields, inventory and settings. A nonexistent scene must reach the package, exit 2 and create no report. These are scene-level red/green controls, not a runtime or GPU benchmark.
 5. Only after all checks pass, writes **summary.json**, with actual versions, package SHA-256, test count and rule IDs. editmode.xml is the NUnit evidence; prepare/editmode/red/green/invalid each have an independent log. Failure leaves evidence in place and no success summary. Review logs for private paths or machine details before sharing. No external service, build, upload or hardware test is invoked by this runner.
 
 ## Manual inspector smoke (not part of the automatic PASS)

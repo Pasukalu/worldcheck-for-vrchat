@@ -2,6 +2,7 @@
 """Run a real, licensed Unity Editor against a fresh clone of a blank VCC Worlds template."""
 import argparse
 import hashlib
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import shutil
@@ -74,6 +75,85 @@ def verify_xml(path):
     return len(cases)
 
 
+class ReportMarkup(HTMLParser):
+    """Parse the report's known main element, retaining text and ordered children."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.main = None
+        self.stack = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "main":
+            check(self.main is None and not attrs, "Unexpected HTML main element")
+            self.main = (tag, [])
+            self.stack.append(self.main)
+        elif self.stack:
+            check(not attrs, "Unexpected HTML report attributes")
+            check(tag in {"h1", "h2", "p", "ol", "li", "strong", "small", "br", "pre"},
+                  "Unexpected element in HTML report: " + tag)
+            node = (tag, [])
+            self.stack[-1][1].append(node)
+            if tag != "br":
+                self.stack.append(node)
+
+    def handle_endtag(self, tag):
+        if self.stack:
+            check(self.stack[-1][0] == tag, "Mismatched HTML report tag: " + tag)
+            self.stack.pop()
+
+    def handle_data(self, data):
+        if self.stack:
+            self.stack[-1][1].append(data)
+
+
+def text_content(children):
+    check(all(isinstance(child, str) for child in children), "Unexpected nested markup in report text")
+    return "".join(children)
+
+
+def elements(children, tag):
+    return [child[1] for child in children if isinstance(child, tuple) and child[0] == tag]
+
+
+def verify_html(path, report):
+    markup = ReportMarkup()
+    markup.feed(path.read_text(encoding="utf-8"))
+    markup.close()
+    check(markup.main is not None and not markup.stack, "Missing or unfinished HTML main element")
+    main = markup.main[1]
+    titles = [text_content(x) for x in elements(main, "h1")]
+    check(titles == [report["scene"]], "HTML scene heading disagrees with JSON")
+
+    findings = report["findings"]
+    blocked = "present" if any(f["blocking"] for f in findings) else "none"
+    expected = f'Profile: {report["platform"]} · {len(findings)} findings · Blocking findings: {blocked}'
+    summaries = [text_content(x) for x in elements(main, "p")]
+    check([p for p in summaries if p.startswith("Profile:")] == [expected],
+          "HTML profile/count/blocker summary disagrees with JSON")
+    lists = elements(main, "ol")
+    check(len(lists) == 1, "Expected exactly one HTML findings list")
+    rows = elements(lists[0], "li")
+    check(len(rows) == len(lists[0]), "Unexpected content in HTML findings list")
+    if not findings:
+        check(len(rows) == 1 and text_content(rows[0]) == "No enabled rule reported an issue.",
+              "HTML empty findings disagrees with JSON")
+    else:
+        check(len(rows) == len(findings), "HTML findings count disagrees with JSON")
+        for row, finding in zip(rows, findings):
+            check(len(row) >= 4 and isinstance(row[0], tuple) and row[0][0] == "strong"
+                  and row[1] == ("br", []) and row[-2] == ("br", [])
+                  and isinstance(row[-1], tuple) and row[-1][0] == "small", "Malformed HTML finding")
+            check(text_content(row[0][1]) == f'{finding["severity"]} · {finding["id"]}'
+                  and text_content(row[2:-2]) == finding["message"]
+                  and text_content(row[-1][1]) == finding["path"],
+                  "HTML rule/severity/message/path disagrees with JSON")
+    check([text_content(x) for x in elements(main, "h2")] == ["Inventory", "Settings used"],
+          "Missing or reordered HTML inventory/settings headings")
+    pre = elements(main, "pre")
+    check(len(pre) == 2 and json.loads(text_content(pre[0])) == report["metrics"]
+          and json.loads(text_content(pre[1])) == report["settings"], "HTML inventory/settings disagrees with JSON")
+
+
 def verify_scan(parent, red):
     reports = list(parent.glob("WorldCheck-*/report.json"))
     check(len(reports) == 1, "Expected one new report in " + str(parent))
@@ -82,13 +162,20 @@ def verify_scan(parent, red):
     check(report["schema"] == "worldcheck/1" and report["platform"] == "PC" and report["scene"] == name,
           "Unexpected report identity")
     findings = report["findings"]
+    check(isinstance(findings, list) and isinstance(report["metrics"], dict)
+          and isinstance(report["settings"], dict) and report["settings"]["platform"] == report["platform"],
+          "Invalid JSON report findings/inventory/settings")
+    for f in findings:
+        check(isinstance(f, dict) and all(isinstance(f[k], str) for k in ("id", "severity", "message", "path"))
+              and isinstance(f["blocking"], bool) and f["severity"] in ("Error", "Warning", "Info")
+              and f["blocking"] == (f["id"] in ("WC001", "WC002")) and f["blocking"] == (f["severity"] == "Error")
+              and "instanceId" not in f, "Invalid JSON finding")
     ids = {f["id"] for f in findings}
     blockers = {f["id"] for f in findings if f["blocking"]}
     check(({"WC001", "WC010"} <= ids and blockers == {"WC001"}) if red
           else (not {"WC001", "WC002", "WC010"}.intersection(ids) and not blockers),
           "Missing/incorrect finding or blocker transition")
-    check(name in reports[0].with_name("report.html").read_text(encoding="utf-8"),
-          "Expected a matching HTML report")
+    verify_html(reports[0].with_name("report.html"), report)
     return sorted(ids)
 
 
