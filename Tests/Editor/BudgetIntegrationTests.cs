@@ -26,6 +26,123 @@ namespace WorldCheck.Verification
         private static bool Has(Report r, string id) => r.findings.Any(f => f.id == id);
         private static Type Find(string name) => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(name, false)).FirstOrDefault(t => t != null);
 
+        [Test] public void Hierarchy_EmptySceneAndLeafHaveNoChildRows()
+        {
+            var empty = new Hotspots();
+            WorldScanner.Scan(scene, new ScanSettings(), empty);
+            Assert.That(empty.hierarchy.root.Ranked(HierarchyUsage.Metric.Triangles), Is.Empty);
+            var leaf = new GameObject("Leaf");
+            var inventory = new Hotspots();
+            WorldScanner.Scan(scene, new ScanSettings(), inventory);
+            Assert.That(inventory.hierarchy.Find(leaf).Ranked(HierarchyUsage.Metric.Audio), Is.Empty);
+        }
+
+        [Test] public void Hierarchy_RollsUpDescendantsOnceAndSeparatesParentGeometry()
+        {
+            var room = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var group = new GameObject("Group");
+            group.transform.SetParent(room.transform);
+            GameObject.CreatePrimitive(PrimitiveType.Quad).transform.SetParent(group.transform);
+            GameObject.CreatePrimitive(PrimitiveType.Cube).transform.SetParent(group.transform);
+            var inventory = new Hotspots();
+            var report = WorldScanner.Scan(scene, new ScanSettings(), inventory);
+            var tree = inventory.hierarchy;
+            var parent = tree.Find(room);
+            var child = tree.Find(group);
+            Assert.That(child.parent, Is.SameAs(parent));
+            Assert.That(parent.parent, Is.SameAs(tree.root));
+            Assert.That(parent.own[HierarchyUsage.Metric.Triangles], Is.EqualTo(12));
+            Assert.That(child.total[HierarchyUsage.Metric.Triangles], Is.EqualTo(14));
+            Assert.That(parent.total[HierarchyUsage.Metric.Triangles], Is.EqualTo(26));
+            Assert.That(tree.root.total[HierarchyUsage.Metric.Renderers], Is.EqualTo(3));
+            Assert.That(report.metrics.triangles, Is.EqualTo(26));
+        }
+
+        [Test] public void Hierarchy_MetricsMatchReportAndDoNotChangeJson()
+        {
+            var root = new GameObject("Effects");
+            var light = root.AddComponent<Light>();
+            light.lightmapBakeType = LightmapBakeType.Mixed;
+            light.shadows = LightShadows.Soft;
+            var emitter = new GameObject("Emitter");
+            emitter.transform.SetParent(root.transform);
+            var main = emitter.AddComponent<ParticleSystem>().main;
+            main.maxParticles = 321;
+            emitter.AddComponent<AudioSource>();
+            var inventory = new Hotspots();
+            var report = WorldScanner.Scan(scene, new ScanSettings(), inventory);
+            var total = inventory.hierarchy.root.total;
+            Assert.That(total[HierarchyUsage.Metric.Lights], Is.EqualTo(1));
+            Assert.That(total[HierarchyUsage.Metric.Shadows], Is.EqualTo(1));
+            Assert.That(total[HierarchyUsage.Metric.Particles], Is.EqualTo(321));
+            Assert.That(total[HierarchyUsage.Metric.Audio], Is.EqualTo(1));
+            var expected = new HierarchyUsage.Counts(report.metrics);
+            foreach (HierarchyUsage.Metric metric in Enum.GetValues(typeof(HierarchyUsage.Metric)))
+                Assert.That(total[metric], Is.EqualTo(expected[metric]));
+            Assert.That(ReportJson.Encode(report), Is.EqualTo(ReportJson.Encode(Scan(new ScanSettings()))));
+        }
+
+        [Test] public void Hierarchy_RanksSameNameSiblingsBySelectedMetricWithoutTruncation()
+        {
+            var room = new GameObject("Room");
+            var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            cube.name = "Prop";
+            cube.transform.SetParent(room.transform);
+            var sound = new GameObject("Prop");
+            sound.transform.SetParent(room.transform);
+            sound.AddComponent<AudioSource>();
+            for (int i = 0; i < 11; i++) new GameObject("Prop").transform.SetParent(room.transform);
+            var inventory = new Hotspots();
+            WorldScanner.Scan(scene, new ScanSettings(), inventory);
+            var branch = inventory.hierarchy.Find(room);
+            var geometry = branch.Ranked(HierarchyUsage.Metric.Triangles);
+            var audio = branch.Ranked(HierarchyUsage.Metric.Audio);
+            Assert.That(geometry.Count, Is.EqualTo(13));
+            Assert.That(geometry[0].owner, Is.SameAs(cube));
+            Assert.That(audio[0].owner, Is.SameAs(sound));
+            Assert.That(geometry.Select(n => n.label).Distinct().Count(), Is.EqualTo(13));
+        }
+
+        [Test] public void Hierarchy_OmitsExcludedBranchesAndKeepsDisabledRenderersAtZero()
+        {
+            var hidden = new GameObject("Hidden");
+            hidden.tag = "EditorOnly";
+            var preview = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            preview.transform.SetParent(hidden.transform);
+            var inactive = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            inactive.SetActive(false);
+            var disabled = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            disabled.GetComponent<Renderer>().enabled = false;
+            var inventory = new Hotspots();
+            WorldScanner.Scan(scene, new ScanSettings(), inventory);
+            var tree = inventory.hierarchy;
+            Assert.That(tree.Find(preview), Is.Null);
+            Assert.That(tree.Find(inactive), Is.Null);
+            Assert.That(tree.root.ChildCount, Is.EqualTo(1));
+            Assert.That(tree.Find(disabled).total[HierarchyUsage.Metric.Renderers], Is.Zero);
+            Assert.That(tree.root.total[HierarchyUsage.Metric.Triangles], Is.Zero);
+        }
+
+        [Test] public void Hierarchy_RejectsStaleTargetsAndRebuildsAfterReparenting()
+        {
+            var room = new GameObject("Room");
+            var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var before = new Hotspots();
+            WorldScanner.Scan(scene, new ScanSettings(), before);
+            var node = before.hierarchy.Find(cube);
+            Assert.That(node.CanLocate(scene), Is.True);
+            cube.transform.SetParent(room.transform);
+            var after = new Hotspots();
+            WorldScanner.Scan(scene, new ScanSettings(), after);
+            Assert.That(before.hierarchy.Find(room).total[HierarchyUsage.Metric.Triangles], Is.Zero);
+            Assert.That(after.hierarchy.Find(room).total[HierarchyUsage.Metric.Triangles], Is.EqualTo(12));
+            SceneManager.SetActiveScene(previous);
+            Assert.That(node.CanLocate(scene), Is.False);
+            SceneManager.SetActiveScene(scene);
+            UnityEngine.Object.DestroyImmediate(cube);
+            Assert.That(node.CanLocate(scene), Is.False);
+        }
+
         [Test] public void ResourceUsage_GroupsSharedMeshBeyondTopTenByTotalTriangles()
         {
             for (int i = 0; i < 11; i++)

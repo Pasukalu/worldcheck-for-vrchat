@@ -73,6 +73,7 @@ namespace WorldCheck.Editor
                 if(t.CompareTag("EditorOnly") || (go.hideFlags&HideFlags.DontSaveInBuild)!=0)continue;
                 for(int i=t.childCount-1;i>=0;i--)pending.Push(t.GetChild(i));
                 bool active=go.activeInHierarchy; m.objects++; if(active)m.activeObjects++;
+                var before = active && hotspots != null ? new HierarchyUsage.Counts(m) : default;
                 string path=PathOf(t); int obj=go.GetInstanceID();
                 Action<string,string> add=(id,text)=>r.Add(id,path,obj,text);
                 foreach(var c in go.GetComponents<Component>())
@@ -136,7 +137,10 @@ namespace WorldCheck.Editor
                     if(c is ParticleSystem ps && active)m.particleCapacity+=ps.main.maxParticles;
                     if(c is Animator ani && enabled && !ani.runtimeAnimatorController && !ani.hasBoundPlayables)add("WC030","");
                 }
+                if (active && hotspots != null)
+                    hotspots.hierarchy.Record(t, new HierarchyUsage.Counts(m) - before);
             }
+            hotspots?.hierarchy.Finish();
             m.materials=materials.Count;m.textures=textures.Count;
             if(descriptors.Count==0)r.Add("WC001");
             if(descriptors.Count>1)foreach(var d in descriptors)r.Add("WC002",PathOf(d.transform),d.gameObject.GetInstanceID());

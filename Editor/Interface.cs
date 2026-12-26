@@ -125,6 +125,12 @@ namespace WorldCheck.Editor
         bool showHotspots;
         static readonly string[] ResourceTabs = { "网格", "材质", "贴图" };
         const int PageSize = 10;
+        static readonly string[] HierarchyMetrics = { "三角形", "渲染器", "实时与混合灯", "阴影灯", "粒子容量", "音源" };
+        bool showHierarchy;
+        int hierarchyMetric, hierarchyPage;
+        HierarchyUsage.Node focus;
+        string hierarchyPath;
+        List<HierarchyUsage.Node> branches;
         bool showUsage, sharedOnly;
         int resourceTab, page;
         string resourceQuery = "";
@@ -199,6 +205,7 @@ namespace WorldCheck.Editor
                 EditorGUILayout.Space();EditorGUILayout.LabelField("上次扫描 / "+report.scene+" · "+report.platform+" · "+report.findings.Count+" 条",EditorStyles.boldLabel);
                 var m=report.metrics;EditorGUILayout.LabelField("三角形 "+m.triangles+"   材质 "+m.materials+"   灯光 "+m.realtimeLights+"   镜子 "+m.activeMirrors);
                 DrawChanges();
+                DrawHierarchy();
                 DrawHotspots();
                 DrawResourceUsage();
                 if(GUILayout.Button("导出完整报告 HTML + JSON"))Try(()=>{
@@ -232,8 +239,90 @@ namespace WorldCheck.Editor
         void ClearInventory()
         {
             hotspots = null;
+            focus = null;
+            hierarchyPath = null;
+            branches = null;
+            hierarchyPage = 0;
             resourceRows = null;
             page = 0;
+        }
+
+        void FocusBranch(HierarchyUsage.Node node)
+        {
+            focus = node;
+            var path = new Stack<string>();
+            for (var current = node; current != null; current = current.parent) path.Push(current.label);
+            hierarchyPath = string.Join(" / ", path);
+            branches = node.Ranked((HierarchyUsage.Metric)hierarchyMetric);
+            hierarchyPage = 0;
+        }
+
+        void DrawHierarchy()
+        {
+            if (hotspots == null) return;
+            showHierarchy = EditorGUILayout.Foldout(showHierarchy, "层级分析 / Hierarchy", true);
+            if (!showHierarchy) return;
+            var tree = hotspots.hierarchy;
+            int next = EditorGUILayout.Popup("按指标排序", hierarchyMetric, HierarchyMetrics);
+            if (next != hierarchyMetric || focus == null)
+            {
+                hierarchyMetric = next;
+                FocusBranch(focus ?? tree.root);
+            }
+            var metric = (HierarchyUsage.Metric)hierarchyMetric;
+            EditorGUILayout.BeginHorizontal();
+            using (new EditorGUI.DisabledScope(focus == tree.root))
+            {
+                if (GUILayout.Button("全场景")) FocusBranch(tree.root);
+                if (GUILayout.Button("上一级")) FocusBranch(focus.parent);
+            }
+            if (GUILayout.Button("查看选中对象"))
+            {
+                var selected = tree.Find(Selection.activeGameObject);
+                if (selected != null && selected.CanLocate(scannedScene)) FocusBranch(selected);
+                else ShowNotification(new GUIContent("请选择本次扫描中的活动对象"));
+            }
+            EditorGUILayout.EndHorizontal();
+            EditorGUILayout.LabelField(hierarchyPath, EditorStyles.wordWrappedLabel);
+            long total = focus.total[metric];
+            EditorGUILayout.LabelField($"本层合计 {total:N0} · 对象自身 {focus.own[metric]:N0} · 子项 {branches.Count}",
+                EditorStyles.wordWrappedLabel);
+            if (branches.Count == 0) return;
+            EditorGUILayout.LabelField("每项含全部后代，占比以本层合计为分母。编辑后请重新扫描。", EditorStyles.wordWrappedMiniLabel);
+            int pages = (branches.Count + PageSize - 1) / PageSize;
+            if (pages > 1)
+            {
+                EditorGUILayout.BeginHorizontal();
+                using (new EditorGUI.DisabledScope(hierarchyPage == 0))
+                    if (GUILayout.Button("上一页")) hierarchyPage--;
+                GUILayout.Label($"{hierarchyPage + 1} / {pages}");
+                using (new EditorGUI.DisabledScope(hierarchyPage + 1 == pages))
+                    if (GUILayout.Button("下一页")) hierarchyPage++;
+                EditorGUILayout.EndHorizontal();
+            }
+            HierarchyUsage.Node drill = null;
+            int end = Math.Min(branches.Count, (hierarchyPage + 1) * PageSize);
+            for (int i = hierarchyPage * PageSize; i < end; i++)
+            {
+                var child = branches[i];
+                long amount = child.total[metric];
+                float share = total == 0 ? 0 : (float)amount / total;
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                EditorGUILayout.LabelField(child.label, EditorStyles.wordWrappedLabel);
+                EditorGUILayout.BeginHorizontal();
+                var rect = GUILayoutUtility.GetRect(60, 18, GUILayout.ExpandWidth(true));
+                EditorGUI.ProgressBar(rect, share, total == 0 ? "0" : $"{amount:N0} · {share:P1}");
+                using (new EditorGUI.DisabledScope(child.ChildCount == 0))
+                    if (GUILayout.Button("展开", EditorStyles.miniButton, GUILayout.Width(48))) drill = child;
+                if (GUILayout.Button("定位", EditorStyles.miniButton, GUILayout.Width(48)))
+                {
+                    if (child.CanLocate(scannedScene)) SelectAndPing(child.owner);
+                    else ShowNotification(new GUIContent("对象已失效，请重新扫描"));
+                }
+                EditorGUILayout.EndHorizontal();
+                EditorGUILayout.EndVertical();
+            }
+            if (drill != null) FocusBranch(drill);
         }
 
         void DrawResourceUsage()

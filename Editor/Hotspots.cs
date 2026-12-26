@@ -9,6 +9,7 @@ namespace WorldCheck.Editor
     {
         internal const int Limit = 10;
         internal readonly ResourceUsage usage = new ResourceUsage();
+        internal readonly HierarchyUsage hierarchy = new HierarchyUsage();
 
         internal readonly struct Entry
         {

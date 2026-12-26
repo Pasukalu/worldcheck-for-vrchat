@@ -1,4 +1,4 @@
-# WorldCheck for VRChat · review build 1.4.0
+# WorldCheck for VRChat · review build 1.5.0
 
 A read-only preflight for an active Unity scene in a VRChat Worlds project. It creates a local inventory, links findings to the hierarchy, and exports self-contained HTML and JSON without uploading your scene. It is independent of VRChat.
 
@@ -7,6 +7,12 @@ A read-only preflight for an active Unity scene in a VRChat Worlds project. It c
 Use the Unity version recommended by [VRChat](https://creators.vrchat.com/sdk/upgrade/current-unity-version/) (2022.3.22f1 on the documentation checked) and an existing Worlds SDK 3.x project. Extract the ZIP so the manifest is at `Packages/com.pasukalu.worldcheck/package.json`, **or** select the TGZ via **Window → Package Manager → + → Add package from tarball**. Do not use both. The manifest includes VPM dependency metadata; there is no hosted VPM listing.
 
 Open **Tools → WorldCheck → World Inspector**. Choose PC for desktop or PCVR streaming, Android for standalone Android. Click **Scan active scene**, combine a severity filter with a rule ID, path or message search, then use **定位** for one object or **选中匹配对象** for all distinct matching objects still in the active scene. Exports include all findings from the scan. Changing active scenes clears the results. Explicitly save preferences to persist them in this project on this machine. Profile selection does not change import settings or build target. Reports preserve names and hierarchy paths; review before sharing.
+
+### Hierarchy analysis
+
+Expand **层级分析 / Hierarchy** after scanning. Rank direct children by triangles, renderers, realtime and mixed lights, shadow-casting lights, configured particle capacity or audio sources. Each row includes all active descendants. Percentages use the current subtree total, including components on its parent object. The parent’s own amount is shown separately, so child shares may sum to less than 100%.
+
+Use **展开** to drill down, **定位** to select a row in the Hierarchy, or **查看选中对象** to jump to the selected object. **上一级** and **全场景** return to the parent and scene root. Sibling indices distinguish duplicate names. The tree reflects the last scan, including all LODs. It does not infer spatial boundaries, visibility or frame cost. Rescan after edits.
 
 ### Resource usage
 
