@@ -1,11 +1,24 @@
 using System;
 using System.Linq;
+using System.Globalization;
+using System.IO;
 using System.Reflection;
 using WorldCheck.Editor;
 class CoreFixture {
     static int n=0;
     static void Ok(bool x,string s){if(!x)throw new Exception(s);n++;}
     static Report R(ScanSettings s){return new Report{scene="fixture",platform=s.platform,settings=s};}
+    static void RejectNonFiniteReports(string output){
+        foreach(float value in new[]{float.NaN,float.PositiveInfinity,float.NegativeInfinity}){
+            var invalid=R(new ScanSettings{supportDepth=value});
+            bool htmlRejected=false;try{Output.Html(invalid);}catch(InvalidOperationException){htmlRejected=true;}
+            Ok(htmlRejected,"HTML must not embed non-finite JSON");
+            if(output==null)continue;
+            string rejected=Path.Combine(output,"invalid");
+            bool saveRejected=false;try{Output.Save(invalid,rejected);}catch(InvalidOperationException){saveRejected=true;}
+            Ok(saveRejected && !Directory.Exists(rejected),"invalid report must not write partial output");
+        }
+    }
     static void Main(string[] args){
         foreach(var s in new[]{new ScanSettings(),ScanSettings.Android()}) {
             s.Validate();var z=R(s);z.Finish();Ok(!z.HasBlockers && z.findings.Count==0,s.platform+" zero");
@@ -49,11 +62,26 @@ class CoreFixture {
             new ScanSettings{disabledWarnings=new[]{"WC000"}},new ScanSettings{platform="bogus"}}){
             bool threw=false;try{s.Validate();}catch(ArgumentException){threw=true;}Ok(threw,"invalid");
         }
+        // Use a culture whose decimal separator is not a period and values which
+        // require eight digits to round-trip to Unity's single-precision settings.
+        var originalCulture=CultureInfo.CurrentCulture;
+        try{
+            CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("fr-FR");
+            foreach(float value in new[]{1.2345678f,1.0000001f,99.99999f,float.Epsilon,100f}){
+                var settings=new ScanSettings{supportDepth=value};settings.Validate();
+                string number=ReportJson.Encode(value);
+                Ok(float.Parse(number,CultureInfo.InvariantCulture)==value && number.IndexOf(',')<0,
+                    "finite supportDepth must round-trip as an invariant JSON number");
+            }
+        }finally{CultureInfo.CurrentCulture=originalCulture;}
+        RejectNonFiniteReports(args.Length>0?args[0]:null);
         if(args.Length>0){
-            var sample=R(new ScanSettings());sample.scene="Gift <World> & \"光🌙\"";
+            var sample=R(new ScanSettings{supportDepth=1.2345678f,disabledWarnings=new[]{"WC021"}});sample.scene="Gift <World> & \"光🌙\"";
             sample.Add("WC007","Hall\\入口\n灯",42);sample.Add("WC001");sample.Finish();
             sample.metrics.triangles=long.MaxValue;sample.Finish();
-            sample.metrics.triangles=sample.settings.triangles;sample.Finish();
+            sample.metrics.triangles=sample.settings.triangles;
+            sample.metrics.particleCapacity=long.MaxValue;
+            sample.Finish();
             var one=Output.Save(sample,args[0]);var two=Output.Save(sample,args[0]);Ok(one!=two,"distinct exports");
         }
         Console.WriteLine(n+" core assertions passed (no Unity runtime).");

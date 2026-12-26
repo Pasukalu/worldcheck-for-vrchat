@@ -23,7 +23,14 @@ namespace WorldCheck.Editor
             if(depth>12)throw new InvalidOperationException("Unexpected report object graph.");
             if(x==null){b.Append("null");return;}if(x is string s){Quote(b,s);return;}
             if(x is bool flag){b.Append(flag?"true":"false");return;}
-            if(x is int || x is long || x is float){b.Append(Convert.ToString(x,CultureInfo.InvariantCulture));return;}
+            if(x is int || x is long){b.Append(Convert.ToString(x,CultureInfo.InvariantCulture));return;}
+            if(x is float number){
+                // Never emit invalid JSON constants or round away an actual probe setting
+                // on older .NET/Mono runtimes. Output.Save encodes before writing files.
+                if(float.IsNaN(number)||float.IsInfinity(number))
+                    throw new InvalidOperationException("Report contains a non-finite number.");
+                b.Append(number.ToString("R",CultureInfo.InvariantCulture));return;
+            }
             if(x is IEnumerable seq){b.Append('[');bool first=true;foreach(object item in seq){if(!first)b.Append(',');first=false;Write(b,item,depth+1);}b.Append(']');return;}
             b.Append('{');bool initial=true;foreach(var f in x.GetType().GetFields(BindingFlags.Instance|BindingFlags.Public).OrderBy(f=>f.Name,StringComparer.Ordinal))
             {
