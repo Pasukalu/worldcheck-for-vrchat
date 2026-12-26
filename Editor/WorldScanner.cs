@@ -96,7 +96,15 @@ namespace WorldCheck.Editor
                         }
                         Mesh mesh=null;bool expected=false;
                         if(ren is SkinnedMeshRenderer skin){mesh=skin.sharedMesh;m.skinnedRenderers++;expected=true;}
-                        else if(ren is MeshRenderer){var mf=go.GetComponent<MeshFilter>();mesh=mf?mf.sharedMesh:null;expected=true;}
+                        else if(ren is MeshRenderer){
+                            var mf=go.GetComponent<MeshFilter>();
+                            if(mf && (mf.hideFlags&HideFlags.DontSaveInBuild)==0)mesh=mf.sharedMesh;
+                            // A built-in TextMesh supplies its renderer's geometry without a MeshFilter.
+                            if(!mesh){
+                                var text=go.GetComponent<TextMesh>();
+                                expected=!text || (text.hideFlags&HideFlags.DontSaveInBuild)!=0;
+                            }
+                        }
                         if(expected && !mesh)add("WC010","");
                         if(mesh){
                             if(mesh.subMeshCount>mats.Length)add("WC027",mesh.subMeshCount+" submeshes / "+mats.Length+" slots");
