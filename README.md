@@ -17,7 +17,7 @@
 
 安装完成后再开始这三步，不需要头显、私人地图或 VRChat 客户端：
 
-1. 在 Unity 的**编辑模式**点 **Tools → WorldCheck → Open unsaved demo scene**。它会新建并激活一个未保存的附加场景，同时打开检查窗口；原场景仍在。选 **PC / PCVR**，保持可选构建拦截关闭，点 **扫描当前场景 / Scan active scene**。
+1. 如果已有未保存的新场景，请先由你自己保存，或确认不需要后手动关闭；不要在 Prefab 模式中开始。在 Unity 的**编辑模式**点 **Tools → WorldCheck → Open unsaved demo scene**。它会新建并激活一个未保存的附加场景，同时打开检查窗口；原场景仍在。选 **PC / PCVR**，保持可选构建拦截关闭，点 **扫描当前场景 / Scan active scene**。
 2. 在过滤栏输入 **WC010**，点结果的 **定位**。Hierarchy 应选中 **Demo_EmptyMesh**：它有渲染器却没有网格。在这个临时场景里，仅删除这个空演示对象，再扫一次。**WC010 应消失**；清空过滤条件，**WC001 应仍在**，因为示例故意没放 World Descriptor。这两条的变化比「零警告」更能说明扫对了场景。
 3. 用窗口的 **导出完整报告 / HTML + JSON** 按钮选本地目录，打开新建的 `WorldCheck-…/report.html`。关掉**示例场景**时不保存。切回自己的地图，从 **Tools → WorldCheck → World Inspector** 确认活动场景，再扫描。串流到 PICO 的 PC 世界选 PC；Android 独立构建才选 Android。选择档位只换检查预算，不会切换构建目标。修改场景或预算后需要重新扫描，筛选和分页只影响界面，不删减导出报告。
 

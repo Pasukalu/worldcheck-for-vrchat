@@ -30,6 +30,7 @@ BASELINE = {
     "NullRendererSlot_IsNotGenericDanglingReference",
     "MissingRenderMeshAndColliderMesh_AreDistinctFromMissingScripts",
     "FiltersDoNotChangeTheFullReportOrItsCounts",
+    "DemoEntryOpensOnlyItsOwnUnsavedSceneAndRejectsSecondDemo",
     "LocateRejectsForeignScenesAndMovedOrDestroyedObjects",
     "TextMeshSuppliesGeometryWithoutMeshFilter_OrdinaryRendererStillWarns",
     "MeshFilterExcludedFromBuild_DoesNotSupplyTriangleInventoryOrGeometry",
