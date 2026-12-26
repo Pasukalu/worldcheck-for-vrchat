@@ -9,8 +9,40 @@ using WorldCheck.Editor;
 
 namespace WorldCheck.Verification
 {
+    // Unity rejects additive creation while an untitled scene is open.
+    [SetUpFixture]
+    public class BatchSceneSetup
+    {
+        private string path;
+
+        [OneTimeSetUp]
+        public void Prepare()
+        {
+            bool needsAnchor = SceneManager.sceneCount == 0;
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+                needsAnchor |= string.IsNullOrEmpty(SceneManager.GetSceneAt(i).path);
+            if (!needsAnchor) return;
+            // A fresh VCC import can load the template alongside an untitled
+            // scene. Only reset the layout in a dedicated batch test process.
+            Assert.That(Application.isBatchMode, Is.True,
+                "Open a saved scene in a disposable Worlds project before running these tests.");
+            Debug.Log($"WorldCheck QA: creating a batch anchor for {SceneManager.sceneCount} startup scene(s).");
+            var empty = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            path = "Assets/__WorldCheckQa_" + Guid.NewGuid().ToString("N") + ".unity";
+            Assert.That(EditorSceneManager.SaveScene(empty, path), Is.True);
+        }
+
+        [OneTimeTearDown]
+        public void Cleanup()
+        {
+            if (path == null) return;
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            Assert.That(UnityEditor.AssetDatabase.DeleteAsset(path), Is.True);
+        }
+    }
+
     // Run in Unity Test Runner / EditMode in a dedicated VRChat Worlds project.
-    // Only in-memory additive scenes are created. Never save or modify the user's scene.
+    // Only synthetic scenes are saved. Never save or modify the user's scene.
     public class SceneInspectionTests
     {
         private Scene previous, scene;
@@ -76,6 +108,45 @@ namespace WorldCheck.Verification
 
         private static bool Has(Report report, string id) => report.findings.Any(x => x.id == id);
 
+        [Test] public void Demo_WithUntitledScene_LeavesExistingWorkUntouched()
+        {
+            var marker = ObjectAt("UnsavedMarker", Anchor);
+            var count = SceneManager.sceneCount;
+            Demo.Open();
+            Assert.That(SceneManager.sceneCount, Is.EqualTo(count));
+            Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(scene));
+            Assert.That(marker && marker.scene == scene, Is.True);
+            Assert.That(scene.path, Is.Empty);
+        }
+
+        [Test] public void SeverityAndSearch_CombineWithoutChangingTheFullReport()
+        {
+            var report = new Report { settings = new ScanSettings() };
+            report.Add("WC001");
+            report.Add("WC010", "Room/Panel");
+            report.Add("WC029", "Room", 0, "SyntheticDetail");
+            var matches = report.findings.Where(f => FindingView.Matches(f, "Warning", "room")).ToArray();
+            Assert.That(matches.Single().id, Is.EqualTo("WC010"));
+            Assert.That(FindingView.Matches(report.findings[0], "Error", "wc001"), Is.True);
+            Assert.That(FindingView.Matches(report.findings[2], "Info", "syntheticdetail"), Is.True);
+            Assert.That(report.findings.Count(f => FindingView.Matches(f, null, "")), Is.EqualTo(3));
+            Assert.That(report.HasBlockers, Is.True);
+        }
+
+        [Test] public void MatchingTargets_DeduplicateAndRejectDeletedOrForeignObjects()
+        {
+            var target = ObjectAt("Panel", Anchor);
+            var row = new Finding { instanceId = target.GetInstanceID() };
+            var rows = new[] { row, row, new Finding() };
+            Assert.That(FindingView.Targets(scene, rows), Is.EqualTo(new[] { target }));
+            SceneManager.SetActiveScene(previous);
+            Assert.That(FindingView.Targets(scene, rows), Is.Empty);
+            Assert.That(FindingView.Targets(previous, rows), Is.Empty);
+            SceneManager.SetActiveScene(scene);
+            UnityEngine.Object.DestroyImmediate(target);
+            Assert.That(FindingView.Targets(scene, rows), Is.Empty);
+        }
+
         [Test] public void ActiveDescriptorAndFloor_ClearMissingDescriptorAndSpawnWarnings()
         {
             Assert.That(Has(Scan(), "WC001"), Is.True, "empty Worlds scene");
@@ -123,16 +194,25 @@ namespace WorldCheck.Verification
 
         [Test] public void GroundInAnotherLoadedScene_DoesNotSupportInspectedSpawn()
         {
-            Descriptor();
-            var other = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            var path = "Assets/__WorldCheckQa_" + Guid.NewGuid().ToString("N") + ".unity";
+            Scene other = default;
             try
             {
+                Assert.That(EditorSceneManager.SaveScene(scene, path), Is.True);
+                other = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+                SceneManager.SetActiveScene(scene);
+                Descriptor();
                 Floor(other);
                 Assert.That(Has(Scan(), "WC007"), Is.True, "default physics world is shared by additive scenes");
                 Floor();
                 Assert.That(Has(Scan(), "WC007"), Is.False);
             }
-            finally { EditorSceneManager.CloseScene(other, true); }
+            finally
+            {
+                if (other.IsValid() && other.isLoaded) EditorSceneManager.CloseScene(other, true);
+                EditorSceneManager.CloseScene(scene, true);
+                Assert.That(UnityEditor.AssetDatabase.DeleteAsset(path), Is.True);
+            }
         }
 
         [Test] public void NullRendererSlot_IsNotGenericDanglingReference()

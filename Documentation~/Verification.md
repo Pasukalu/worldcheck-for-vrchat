@@ -4,7 +4,13 @@ This package has three different verification layers. A successful lower layer i
 
 ## Evidence for this build
 
-On a Linux cloud host, Microsoft .NET SDK 8.0.408 compiled the original core and file writers: **180 assertions passed**, and a separate Python parser accepted two real HTML/JSON report exports. Roslyn parsed all nine C# files under C# 8 (zero syntax errors; no Unity symbol binding). Thirteen Unity EditMode cases ship as source, not executed here. Unity Editor was not installed; the official Linux 2022.3.22f1 download timed out. No Unity import, VRChat SDK Build & Test, ClientSim, two-client session or PICO headset run is claimed. See [independent QA matrix](QA-matrix.md).
+On Windows, a disposable VCC World template loaded the package with Unity **2022.3.22f1c1** (China build c3cbd310e76e) and VRChat Base + Worlds **3.10.7**. With Unity Test Framework 1.1.33, all 13 original WorldCheck EditMode tests passed after repairing the scene setup. Version 1.1.0 adds three tests covering combined filtering, safe selection and the untitled-scene guard. All **16 WorldCheck tests passed with zero skips**. Mono also passed 180 core assertions and Python validated two real report exports.
+
+The initial batch run failed all 13 tests because Unity disallows creating another additive scene while an untitled scene is open. Batch setup now replaces the startup layout containing untitled scenes with a new empty test scene, saves it under a unique temporary path and removes it after the suite. The two-scene physics test also saves its own empty fixture before opening the second scene. Use a dedicated disposable project for batch runs. Interactive runs require a saved scene.
+
+A separate project-wide run with graphics and Unity Test Framework 1.4.6 passed 217/218 with zero skips. All 16 WorldCheck and 7 SDK Base tests passed. The Worlds SDK GraphNodeTests.CheckHelpUrlsForNodes("System") test exceeded the 180-second test timeout on the final run. An earlier run hit its one-second HTTP timeout requesting Microsoft documentation. A previous run also failed the randomized SDK VRCJsonTests.GenerateGarbage case, which passed on retry. Framework 1.1.33 rejected the asynchronous link test before execution. No SDK tests were edited.
+
+An external batch harness opened the demo window, observed WC010, removed the empty renderer object, added a descriptor and confirmed WC010 and WC001 were absent. Direct callback calls verified the default gate, enabled single/duplicate descriptor cases and Avatar bypass. The PC batch entry point exported HTML and JSON from a synthetic saved scene with exit 0. Interactive clicks, SDK Build & Test, ClientSim, multiplayer and headset behavior remain unverified. A separate Unity 2022.3.62f2c1 attempt repeatedly logged UdonSharp drawer errors and produced no test XML.
 
 ## 1. Cross-platform core (no Unity or VRChat)
 
@@ -18,9 +24,9 @@ Compiles **the actual** Model.cs, ReportJson.cs and Output.cs plus a fixture to 
 
 This does not instantiate Unity objects, test serialized object resolution, simulate physics, or certify SDK binary compatibility. The rule registry's per-ID checks are not full end-to-end coverage of every Unity observation.
 
-## 2. Unity Editor and Worlds SDK (provided for the owner; not run in the delivery cloud)
+## 2. Unity Editor and Worlds SDK
 
-Use a disposable Worlds 3.x project and the officially supported Unity editor. Install the package as in README, and select **Tools → WorldCheck → Open unsaved demo scene**. Verify the named findings and click-to-select. For the automated EditMode fixtures, enable Unity Test Framework in the project and add the package as a testable in the project's `Packages/manifest.json` (merge into the existing JSON, do not replace it):
+Use a disposable Worlds 3.x project and the officially supported Unity editor. Save or close all untitled scenes, install the package as in README, and select **Tools → WorldCheck → Open unsaved demo scene**. Verify the named findings and click-to-select. For the automated EditMode fixtures, enable Unity Test Framework in the project and add the package as a testable in the project's `Packages/manifest.json` (merge into the existing JSON, do not replace it):
 
 ```json
 "testables": ["com.pasukalu.worldcheck"]
@@ -28,7 +34,7 @@ Use a disposable Worlds 3.x project and the officially supported Unity editor. I
 
 Open **Window → General → Test Runner → EditMode** and run **Pasukalu.WorldCheck.Editor.Tests**. Test sources are in `Tests/Editor`. The SDK-dependent tests explicitly skip if their public types cannot be found; **record skips separately**. Most tests use unsaved additive scenes. The two broken-reference fixtures create isolated Assets/__WorldCheckQa_<random> assets in a disposable project, delete only those fixtures, and restore the previous active scene. Do not run authoring tests in a production map project.
 
-For an automated runner, use the same supported Unity with `-batchmode -projectPath "/work/MyWorld" -runTests -testPlatform EditMode -assemblyNames Pasukalu.WorldCheck.Editor.Tests -testResults "/work/WorldCheck-results.xml" -logFile -`. Check both runtime exit state and XML. Empty results or compilation failure are not a pass.
+For a fresh project, finish the first import separately with Unity -batchmode -quit -projectPath "/work/MyWorld" before launching the runner. Combining first import with the test run produced "Test tree is not available for PrebuildSetupTask" on one clean ZIP install. A subsequent run passed all 16 cases. For an automated runner, use the same supported Unity with `-batchmode -projectPath "/work/MyWorld" -runTests -testPlatform EditMode -assemblyNames Pasukalu.WorldCheck.Editor.Tests -testResults "/work/WorldCheck-results.xml" -logFile -`. Check both runtime exit state and XML. For this release require exit 0, 16 passing cases and zero failed, skipped or inconclusive cases. Remove the assembly filter to include the SDK’s own tests and omit -nographics for its graphics-dependent checks.
 
 **Manual negative control**: in the isolated demo, remove the demo empty mesh renderer, rerun and ensure WC010 disappears; add one active Worlds descriptor and ensure WC001 disappears. Candidate warnings are not success criteria for a rendered world.
 

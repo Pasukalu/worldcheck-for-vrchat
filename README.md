@@ -1,6 +1,6 @@
 # WorldCheck for VRChat
 
-**给世界作者的本地发布前检查器** · 0.1.0 审阅版 · [English guide](Documentation~/English.md)
+**给世界作者的本地发布前检查器** · 1.1.0 审阅版 · [English guide](Documentation~/English.md)
 
 在 Unity 里扫描**当前活动场景**，得到能点回 Hierarchy 的检查结果。它查的是「这张地图在编辑器里有哪些值得先处理的问题」，不是「平台一定会准许上传」或「头显一定不卡」。没有账号、网络请求、遥测、付费 API 或自动修复。包只包含 Editor 程序集，不进入玩家端。
 
@@ -9,8 +9,8 @@
 1. 在 Creator Companion 创建或打开一个 **Worlds** 项目，先确认官方 Worlds SDK 自身能编译。目标 Unity **2022.3**；[VRChat 当前 Unity 版本](https://creators.vrchat.com/sdk/upgrade/current-unity-version/)页面列出 **2022.3.22f1**，请以你安装的官方 Worlds 模板为准。包声明 Worlds SDK 3.x（最低 3.7 是声明范围，不代表所有历史小版本均已实测）。
 2. **ZIP 安装**：解压至项目的 `Packages/com.pasukalu.worldcheck/`，让 `package.json` 位于该目录第一层，避免重复套目录。没有把整个项目发给 WorldCheck。替代：在已有 Worlds SDK 的项目里，Unity **Window → Package Manager → + → Add package from tarball** 选择配套 `.tgz`。**选其中一种，不要两种都装。** VPM 依赖元数据不等于已发布 VCC 在线仓库，不需要添加第三方源。
 3. Unity 完成重新编译后，打开 **Tools → WorldCheck → World Inspector**，确认窗口中的活动场景名称。PC 游玩或 PICO 串流 PCVR 选 **PC / PCVR**；只针对 Android 独立构建才选 **Android**。这个按钮只换预算，**不会切换构建目标或导入设置**。
-4. 点击 **扫描当前场景**，输入规则 ID 或对象名即可过滤；点 **定位** 在 Hierarchy 选中问题对象。编辑场景后重新扫描。点 **导出本地 HTML + JSON** 选文件夹，结果写入全新子目录，默认不上传、不覆盖旧报告。内容包含场景名称、对象层级和字段名称，公开前先检查。
-5. 没有合适的测试地图？选 **Tools → WorldCheck → Open unsaved demo scene**。会**显式新建并激活**一个未保存的附加示例场景，不改之前打开的世界。扫描应见 **WC001**（无场景描述器）、**WC010**（演示对象缺 Mesh），可用定位按钮找到示例对象。关闭示例场景且不保存即可。
+4. 点击 **扫描当前场景**，选择 Error、Warning 或 Info，再输入规则 ID、对象路径或消息关键词。点 **定位** 选中单个对象，或点 **选中匹配对象** 批量选中当前场景内仍有效的对象，重复对象只选一次。切换活动场景会清空结果。编辑场景后重新扫描。点 **导出完整报告 HTML + JSON** 选文件夹，筛选只影响显示和选择，完整结果写入全新子目录，默认不上传、不覆盖旧报告。内容包含场景名称、对象层级和字段名称，公开前先检查。
+5. 没有合适的测试地图？先保存或关闭未命名场景，再选 **Tools → WorldCheck → Open unsaved demo scene**。会**显式新建并激活**一个未保存的附加示例场景，不改之前打开的世界。扫描应见 **WC001**（无场景描述器）、**WC010**（演示对象缺 Mesh），可用定位按钮找到示例对象。关闭示例场景且不保存即可。
 6. 想卸载：ZIP 安装只需删除该包目录，TGZ 安装则在 Package Manager 移除。默认扫描不写入场景、Prefab、材质或导入设置。
 
 ## 哪些结论可以信
@@ -48,7 +48,7 @@ PC ↔ PICO 串流地图先看 PC 档：在 VRChat SDK 本地 Build & Test 检�
 
 ## 开源与后续开发 / Open source
 
-MIT 许可适用于本仓库原创工具源码和文档；不包含 VRChat SDK、Unity 或任何第三方世界素材。此版本是 AI 辅助开发、经独立核心测试的审阅基线，尚未在 Unity 编辑器中编译运行；真实 SDK 和设备验收为下一阶段。Codex 或其他贡献者请先阅读 [AGENTS.md](AGENTS.md) 和 [验收说明](Documentation~/Verification.md)。
+MIT 许可适用于本仓库原创工具源码和文档；不包含 VRChat SDK、Unity 或任何第三方世界素材。此版本由 AI 辅助开发，已在 Windows 的 Unity 2022.3.22f1c1 与 Worlds SDK 3.10.7 工程中编译并通过 EditMode 测试。尚未验证国际版编辑器、SDK Build & Test、ClientSim、多人联机或头显。Codex 或其他贡献者请先阅读 [AGENTS.md](AGENTS.md) 和 [验收说明](Documentation~/Verification.md)。
 
 ```sh
 git clone https://github.com/Pasukalu/worldcheck-for-vrchat.git

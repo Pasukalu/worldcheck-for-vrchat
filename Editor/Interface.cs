@@ -1,10 +1,12 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using VRC.SDKBase.Editor.BuildPipeline;
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Pasukalu.WorldCheck.Editor.Tests")]
 namespace WorldCheck.Editor
 {
     static class Preferences
@@ -62,12 +64,60 @@ namespace WorldCheck.Editor
             EditorApplication.Exit(code);
         }
     }
+    internal static class FindingView
+    {
+        internal static bool Matches(Finding f, string severity, string query)
+        {
+            if (!string.IsNullOrEmpty(severity) && severity != f.severity) return false;
+            return string.IsNullOrEmpty(query) ||
+                f.id.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                f.path.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                f.message.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        internal static GameObject Resolve(Scene scene, int id)
+        {
+            if (id == 0 || scene != SceneManager.GetActiveScene()) return null;
+            var obj = EditorUtility.InstanceIDToObject(id) as GameObject;
+            return obj && obj.scene == scene ? obj : null;
+        }
+
+        internal static GameObject[] Targets(Scene scene, IEnumerable<Finding> findings)
+        {
+            var seen = new HashSet<int>();
+            var targets = new List<GameObject>();
+            foreach (var f in findings)
+            {
+                if (!seen.Add(f.instanceId)) continue;
+                var obj = Resolve(scene, f.instanceId);
+                if (obj) targets.Add(obj);
+            }
+            return targets.ToArray();
+        }
+    }
+
     public sealed class WorldWindow:EditorWindow
     {
+        static readonly string[] Levels = { "全部", "Error", "Warning", "Info" };
+        readonly List<Finding> visible = new List<Finding>();
+        int level;
+        Scene scannedScene;
         ScanSettings settings; Report report; bool android,editing;Vector2 scroll; string error,filter="",disabled="";
         [MenuItem("Tools/WorldCheck/World Inspector")]
         public static void Open(){GetWindow<WorldWindow>("WorldCheck");}
-        void OnEnable(){android=EditorUserBuildSettings.activeBuildTarget==BuildTarget.Android;Load();}
+        void OnEnable()
+        {
+            android=EditorUserBuildSettings.activeBuildTarget==BuildTarget.Android;
+            Load();
+            EditorSceneManager.activeSceneChangedInEditMode += SceneChanged;
+        }
+        void OnDisable(){EditorSceneManager.activeSceneChangedInEditMode -= SceneChanged;}
+        void SceneChanged(Scene previous, Scene current)
+        {
+            report = null;
+            visible.Clear();
+            Repaint();
+        }
         void Load(){try{settings=Preferences.Get(android);error=null;}catch(Exception e){settings=android?ScanSettings.Android():new ScanSettings();error=e.Message;}
             disabled=string.Join(",",settings.disabledWarnings??new string[0]);}
         void OnGUI()
@@ -100,20 +150,35 @@ namespace WorldCheck.Editor
                 report=null;Prepare();
                 // Freeze the settings with the report even if budgets are edited later.
                 var snapshot=JsonUtility.FromJson<ScanSettings>(JsonUtility.ToJson(settings));
-                report=WorldScanner.Scan(scene,snapshot);});
+                report=WorldScanner.Scan(scene,snapshot);
+                scannedScene=scene;});
             if(!string.IsNullOrEmpty(error))EditorGUILayout.HelpBox(error,MessageType.Warning);
             if(report!=null){
                 EditorGUILayout.Space();EditorGUILayout.LabelField("上次扫描 / "+report.scene+" · "+report.platform+" · "+report.findings.Count+" 条",EditorStyles.boldLabel);
                 var m=report.metrics;EditorGUILayout.LabelField("三角形 "+m.triangles+"   材质 "+m.materials+"   灯光 "+m.realtimeLights+"   镜子 "+m.activeMirrors);
-                if(GUILayout.Button("导出本地 HTML + JSON"))Try(()=>{
+                if(GUILayout.Button("导出完整报告 HTML + JSON"))Try(()=>{
                     string path=EditorUtility.OpenFolderPanel("选择本地报告目录","","");if(path!=""){string dir=Output.Save(report,path);EditorUtility.RevealInFinder(Path.Combine(dir,"report.html"));}});
-                filter=EditorGUILayout.TextField("过滤 ID / 名称",filter);
-                foreach(var f in report.findings){
-                    if((f.id+" "+f.path+" "+f.message).IndexOf(filter??"",StringComparison.OrdinalIgnoreCase)<0)continue;
+                level=GUILayout.Toolbar(level, Levels);
+                filter=EditorGUILayout.TextField("过滤 ID / 路径 / 消息",filter);
+                var query=filter.Trim();
+                visible.Clear();
+                foreach(var f in report.findings)
+                    if(FindingView.Matches(f,level==0?null:Levels[level],query))visible.Add(f);
+                EditorGUILayout.BeginHorizontal();
+                GUILayout.Label($"匹配 {visible.Count} / {report.findings.Count}");
+                using(new EditorGUI.DisabledScope(!visible.Exists(f=>f.instanceId!=0)))
+                    if(GUILayout.Button("选中匹配对象")){
+                        var targets=FindingView.Targets(scannedScene,visible);
+                        if(targets.Length>0) Selection.objects=targets;
+                        else ShowNotification(new GUIContent("对象已失效，请重新扫描"));
+                    }
+                if(GUILayout.Button("清除筛选")){filter="";level=0;GUI.FocusControl(null);}
+                EditorGUILayout.EndHorizontal();
+                foreach(var f in visible){
                     EditorGUILayout.LabelField(f.id+" · "+f.severity,EditorStyles.boldLabel);
                     EditorGUILayout.LabelField(f.message,EditorStyles.wordWrappedLabel);
                     if(f.instanceId!=0 && GUILayout.Button("定位 / "+f.path,EditorStyles.miniButton)){
-                        var obj=EditorUtility.InstanceIDToObject(f.instanceId);if(obj){Selection.activeObject=obj;EditorGUIUtility.PingObject(obj);}else ShowNotification(new GUIContent("请重新扫描"));}
+                        var obj=FindingView.Resolve(scannedScene,f.instanceId);if(obj){Selection.activeObject=obj;EditorGUIUtility.PingObject(obj);}else ShowNotification(new GUIContent("请重新扫描"));}
                 }
                 if(report.findings.Count==0)EditorGUILayout.HelpBox("未发现已启用规则的问题。仍需客户端及头显实测。",MessageType.Info);
             }EditorGUILayout.EndScrollView();
@@ -128,6 +193,12 @@ namespace WorldCheck.Editor
         public static void Open()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)return;
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+                if (string.IsNullOrEmpty(SceneManager.GetSceneAt(i).path))
+                {
+                    Debug.LogWarning("WorldCheck: 请先保存或关闭未命名场景，再打开示例。Save or close untitled scenes first.");
+                    return;
+                }
             // Explicit action only. New additive, unsaved scene; no changes to existing scenes/assets.
             var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Additive);SceneManager.SetActiveScene(scene);
             var stage=GameObject.CreatePrimitive(PrimitiveType.Cube);stage.name="Demo_Floor";stage.transform.localScale=new Vector3(8,.2f,8);
