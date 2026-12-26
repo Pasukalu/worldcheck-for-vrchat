@@ -64,7 +64,7 @@ PC ↔ PICO 串流地图先看 PC 档：在 VRChat SDK 本地 Build & Test 检�
 
 ## 开源与后续开发 / Open source
 
-MIT 许可适用于本仓库原创工具源码和文档；不包含 VRChat SDK、Unity 或任何第三方世界素材。此版本是 AI 辅助开发、经独立核心测试的审阅基线，尚未在 Unity 编辑器中编译运行；真实 SDK 和设备验收为下一阶段。Codex 或其他贡献者请先阅读 [AGENTS.md](AGENTS.md) 和 [验收说明](Documentation~/Verification.md)。
+MIT 许可适用于本仓库原创工具源码和文档；不包含 VRChat SDK、Unity 或任何第三方世界素材。此工具为 AI 辅助开发并经独立验收。已有硬化基线 `efffdd4` 在中国版 Unity 2022.3.22f1c1 与 Worlds/Base SDK 3.10.7 通过 22 项 EditMode 及批处理验收；当前新增演示和界面改进的 25 项用例尚需重新真机验收。实际 SDK 构建/客户端、界面交互与头显仍未验证。Codex 或其他贡献者请先阅读 [AGENTS.md](AGENTS.md) 和 [验收说明](Documentation~/Verification.md)。
 
 ```sh
 git clone https://github.com/Pasukalu/worldcheck-for-vrchat.git
