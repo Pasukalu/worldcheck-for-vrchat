@@ -8,6 +8,7 @@ namespace WorldCheck.Editor
     internal sealed class Hotspots
     {
         internal const int Limit = 10;
+        internal readonly ResourceUsage usage = new ResourceUsage();
 
         internal readonly struct Entry
         {
@@ -48,6 +49,7 @@ namespace WorldCheck.Editor
 
         internal void RecordMesh(GameObject owner, string path, Mesh mesh, long triangles)
         {
+            usage.MeshInstance(owner, mesh, triangles);
             if (triangles > 0)
                 Add(meshes, new Entry(triangles, owner, path, mesh.name));
         }

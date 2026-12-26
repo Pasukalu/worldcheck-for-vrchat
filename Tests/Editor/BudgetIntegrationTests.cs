@@ -26,6 +26,117 @@ namespace WorldCheck.Verification
         private static bool Has(Report r, string id) => r.findings.Any(f => f.id == id);
         private static Type Find(string name) => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(name, false)).FirstOrDefault(t => t != null);
 
+        [Test] public void ResourceUsage_GroupsSharedMeshBeyondTopTenByTotalTriangles()
+        {
+            for (int i = 0; i < 11; i++)
+                GameObject.CreatePrimitive(PrimitiveType.Cube).name = "Tile" + i;
+            GameObject.CreatePrimitive(PrimitiveType.Quad);
+            var inventory = new Hotspots();
+            var report = WorldScanner.Scan(scene, new ScanSettings(), inventory);
+            var rows = inventory.usage.meshes;
+            Assert.That(rows.Count, Is.EqualTo(2));
+            Assert.That(rows[0].Count, Is.EqualTo(11));
+            Assert.That(rows[0].triangles, Is.EqualTo(132));
+            Assert.That(rows[1].triangles, Is.EqualTo(2));
+            Assert.That(rows.Sum(row => row.triangles), Is.EqualTo(report.metrics.triangles));
+            Assert.That(rows[0].Targets(scene).Length, Is.EqualTo(11));
+        }
+
+        [Test] public void ResourceUsage_DeduplicatesSlotsAndFollowsSharedTexturesAcrossMaterials()
+        {
+            var shader = Shader.Find("Unlit/Texture");
+            var texture = new Texture2D(8, 4) { name = "SharedFixture" };
+            var first = new Material(shader) { name = "SameName", mainTexture = texture };
+            var second = new Material(shader) { name = "SameName", mainTexture = texture };
+            try
+            {
+                var a = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                var b = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                var c = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                a.GetComponent<Renderer>().sharedMaterials = new[] { first, first, second };
+                b.GetComponent<Renderer>().sharedMaterial = first;
+                c.GetComponent<Renderer>().sharedMaterial = first;
+                var inventory = new Hotspots();
+                var report = WorldScanner.Scan(scene, new ScanSettings(), inventory);
+                var usage = inventory.usage;
+                Assert.That(usage.materials.Count, Is.EqualTo(2));
+                Assert.That(usage.materials[0].asset, Is.SameAs(first));
+                Assert.That(usage.materials[0].Count, Is.EqualTo(3));
+                Assert.That(usage.materials[1].Count, Is.EqualTo(1));
+                Assert.That(usage.textures.Single().Targets(scene), Is.EquivalentTo(new[] { a, b, c }));
+                Assert.That(usage.textures.Single().Matches("sharedFIX", true), Is.True);
+                Assert.That(usage.materials[1].Matches("SameName", true), Is.False);
+                Assert.That(usage.materials[1].Matches("absent", false), Is.False);
+                Assert.That(ReportJson.Encode(report), Is.EqualTo(ReportJson.Encode(Scan(new ScanSettings()))));
+                first.mainTexture = null;
+                Assert.That(usage.textures.Single().Targets(scene), Is.EqualTo(new[] { a }));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(first);
+                UnityEngine.Object.DestroyImmediate(second);
+                UnityEngine.Object.DestroyImmediate(texture);
+            }
+        }
+
+        [Test] public void ResourceUsage_SkipsDisabledInactiveAndEditorOnlyRenderers()
+        {
+            var live = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            GameObject.CreatePrimitive(PrimitiveType.Cube).GetComponent<Renderer>().enabled = false;
+            GameObject.CreatePrimitive(PrimitiveType.Cube).SetActive(false);
+            GameObject.CreatePrimitive(PrimitiveType.Cube).tag = "EditorOnly";
+            var inventory = new Hotspots();
+            WorldScanner.Scan(scene, new ScanSettings(), inventory);
+            Assert.That(inventory.usage.meshes.Single().Targets(scene), Is.EqualTo(new[] { live }));
+            Assert.That(inventory.usage.materials.Single().Targets(scene), Is.EqualTo(new[] { live }));
+        }
+
+        [Test] public void ResourceUsage_SelectionRejectsDestroyedTargetsAndOtherActiveScenes()
+        {
+            var a = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var b = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var inventory = new Hotspots();
+            WorldScanner.Scan(scene, new ScanSettings(), inventory);
+            var mesh = inventory.usage.meshes.Single();
+            Assert.That(mesh.path, Is.Not.Empty);
+            Assert.That(mesh.Matches(mesh.path.ToUpperInvariant(), true), Is.True);
+            UnityEngine.Object.DestroyImmediate(a);
+            Assert.That(mesh.Targets(scene), Is.EqualTo(new[] { b }));
+            SceneManager.SetActiveScene(previous);
+            Assert.That(mesh.Targets(scene), Is.Empty);
+            Assert.That(mesh.Targets(previous), Is.Empty);
+        }
+
+        [Test] public void ResourceUsage_ReplacingMaterialIsReflectedOnNextScan()
+        {
+            var obj = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            var renderer = obj.GetComponent<Renderer>();
+            var first = new Hotspots();
+            WorldScanner.Scan(scene, new ScanSettings(), first);
+            renderer.sharedMaterial = null;
+            var second = new Hotspots();
+            WorldScanner.Scan(scene, new ScanSettings(), second);
+            Assert.That(first.usage.materials.Single().Count, Is.EqualTo(1));
+            Assert.That(first.usage.materials.Single().Targets(scene), Is.Empty);
+            Assert.That(second.usage.materials, Is.Empty);
+            Assert.That(second.usage.meshes.Single().Count, Is.EqualTo(1));
+        }
+
+        [Test] public void ResourceUsage_RechecksMeshAndRendererBeforeSelection()
+        {
+            var a = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var b = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var c = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var inventory = new Hotspots();
+            WorldScanner.Scan(scene, new ScanSettings(), inventory);
+            var row = inventory.usage.meshes.Single();
+            a.GetComponent<MeshFilter>().sharedMesh = null;
+            b.GetComponent<Renderer>().enabled = false;
+            c.tag = "EditorOnly";
+            Assert.That(row.Targets(scene), Is.Empty);
+            Assert.That(row.Count, Is.EqualTo(3));
+        }
+
         [Test] public void MeshHotspots_KeepLargestInstancesAndBreakTiesByPath()
         {
             for (int i = 0; i < 12; i++)

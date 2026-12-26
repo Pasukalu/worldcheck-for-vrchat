@@ -45,7 +45,7 @@ namespace WorldCheck.Editor
     }
     [Serializable] public class Report
     {
-        public string schema = "worldcheck/1", version = "1.3.0", scene, platform;
+        public string schema = "worldcheck/1", version = "1.4.0", scene, platform;
         public Metrics metrics = new Metrics();
         public ScanSettings settings;
         public List<Finding> findings = new List<Finding>();

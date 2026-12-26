@@ -123,6 +123,12 @@ namespace WorldCheck.Editor
         Hotspots hotspots;
         int hotspotTab;
         bool showHotspots;
+        static readonly string[] ResourceTabs = { "网格", "材质", "贴图" };
+        const int PageSize = 10;
+        bool showUsage, sharedOnly;
+        int resourceTab, page;
+        string resourceQuery = "";
+        List<ResourceUsage.Row> resourceRows;
         readonly List<Finding> visible = new List<Finding>();
         SortedDictionary<string, int> changes;
         bool showChanges = true;
@@ -141,7 +147,7 @@ namespace WorldCheck.Editor
         void SceneChanged(Scene previous, Scene current)
         {
             report = null;
-            hotspots = null;
+            ClearInventory();
             changes = null;
             visible.Clear();
             Repaint();
@@ -155,7 +161,7 @@ namespace WorldCheck.Editor
             var scene=SceneManager.GetActiveScene();EditorGUILayout.LabelField("当前场景 / Active scene",scene.name);
             EditorGUILayout.HelpBox("只读静态检查。PC / Android 是自定预算，不代表上传资格、帧率或联机实测。",MessageType.Info);
             bool next=GUILayout.Toolbar(android?1:0,new[]{"PC / PCVR","Android 独立运行"})==1;
-            if(next!=android){android=next;report=null;hotspots=null;Load();}
+            if(next!=android){android=next;report=null;ClearInventory();Load();}
             if(EditorGUILayout.ToggleLeft("VRChat SDK 构建前拦截明确错误（本机项目设置）",Preferences.Gate)!=Preferences.Gate)
                 Preferences.Gate=!Preferences.Gate;
             editing=EditorGUILayout.Foldout(editing,"规则与预算 / Rules & budgets",true);
@@ -171,13 +177,13 @@ namespace WorldCheck.Editor
                 disabled=EditorGUILayout.TextField("Ignore warnings (IDs, CSV)",disabled);
                 EditorGUILayout.BeginHorizontal();
                 if(GUILayout.Button("保存本机设置"))Try(()=>{Prepare();Preferences.Save(settings);});
-                if(GUILayout.Button("恢复预设")){Preferences.Reset(android);Load();report=null;hotspots=null;}
+                if(GUILayout.Button("恢复预设")){Preferences.Reset(android);Load();report=null;ClearInventory();}
                 EditorGUILayout.EndHorizontal();
             }
             if(GUILayout.Button("扫描当前场景 / Scan active scene",GUILayout.Height(32)))Try(()=>{
                 var previous = scannedScene == scene ? report : null;
                 report = null;
-                hotspots = null;
+                ClearInventory();
                 changes = null;
                 Prepare();
                 // Freeze the settings with the report even if budgets are edited later.
@@ -194,6 +200,7 @@ namespace WorldCheck.Editor
                 var m=report.metrics;EditorGUILayout.LabelField("三角形 "+m.triangles+"   材质 "+m.materials+"   灯光 "+m.realtimeLights+"   镜子 "+m.activeMirrors);
                 DrawChanges();
                 DrawHotspots();
+                DrawResourceUsage();
                 if(GUILayout.Button("导出完整报告 HTML + JSON"))Try(()=>{
                     string path=EditorUtility.OpenFolderPanel("选择本地报告目录","","");if(path!=""){string dir=Output.Save(report,path);EditorUtility.RevealInFinder(Path.Combine(dir,"report.html"));}});
                 level=GUILayout.Toolbar(level, Levels);
@@ -222,6 +229,69 @@ namespace WorldCheck.Editor
                 else if(visible.Count==0)EditorGUILayout.HelpBox("当前筛选条件下没有匹配结果。",MessageType.Info);
             }EditorGUILayout.EndScrollView();
         }
+        void ClearInventory()
+        {
+            hotspots = null;
+            resourceRows = null;
+            page = 0;
+        }
+
+        void DrawResourceUsage()
+        {
+            if (hotspots == null) return;
+            showUsage = EditorGUILayout.Foldout(showUsage, "资源引用 / Resource usage", true);
+            if (!showUsage) return;
+            var usage = hotspots.usage;
+            EditorGUI.BeginChangeCheck();
+            resourceTab = GUILayout.Toolbar(resourceTab, ResourceTabs);
+            resourceQuery = EditorGUILayout.TextField("资源名 / 路径", resourceQuery);
+            sharedOnly = EditorGUILayout.ToggleLeft("仅显示多个对象共用的资源", sharedOnly);
+            if (EditorGUI.EndChangeCheck() || resourceRows == null)
+            {
+                var source = resourceTab == 0 ? usage.meshes : resourceTab == 1 ? usage.materials : usage.textures;
+                var query = resourceQuery.Trim();
+                resourceRows = source.FindAll(row => row.Matches(query, sharedOnly));
+                page = 0;
+            }
+            EditorGUILayout.LabelField("上次扫描的活动渲染器，按场景对象去重。编辑后请重新扫描。", EditorStyles.wordWrappedMiniLabel);
+            if (resourceRows.Count == 0)
+            {
+                EditorGUILayout.LabelField("没有匹配的资源。", EditorStyles.miniLabel);
+                return;
+            }
+            int pages = (resourceRows.Count + PageSize - 1) / PageSize;
+            EditorGUILayout.BeginHorizontal();
+            using (new EditorGUI.DisabledScope(page == 0))
+                if (GUILayout.Button("上一页")) page--;
+            GUILayout.Label($"{page + 1} / {pages} 页 · {resourceRows.Count} 项");
+            using (new EditorGUI.DisabledScope(page + 1 == pages))
+                if (GUILayout.Button("下一页")) page++;
+            EditorGUILayout.EndHorizontal();
+            int end = Math.Min(resourceRows.Count, (page + 1) * PageSize);
+            for (int i = page * PageSize; i < end; i++)
+            {
+                var row = resourceRows[i];
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                var total = resourceTab == 0 ? $" · 合计 {row.triangles:N0} 三角形" : "";
+                EditorGUILayout.LabelField($"{i + 1}. {row.name} · {row.Count} 个对象{total}", EditorStyles.wordWrappedLabel);
+                if (row.path != "") EditorGUILayout.LabelField(row.path, EditorStyles.wordWrappedMiniLabel);
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button("选中资源", EditorStyles.miniButton))
+                {
+                    if (row.asset) SelectAndPing(row.asset);
+                    else ShowNotification(new GUIContent("资源已失效，请重新扫描"));
+                }
+                if (GUILayout.Button("选中引用对象", EditorStyles.miniButton))
+                {
+                    var targets = row.Targets(scannedScene);
+                    if (targets.Length > 0) Selection.objects = targets;
+                    if (targets.Length != row.Count) ShowNotification(new GUIContent("部分引用已失效，请重新扫描"));
+                }
+                EditorGUILayout.EndHorizontal();
+                EditorGUILayout.EndVertical();
+            }
+        }
+
         void DrawHotspots()
         {
             if (hotspots == null) return;

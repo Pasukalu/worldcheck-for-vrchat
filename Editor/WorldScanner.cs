@@ -36,12 +36,19 @@ namespace WorldCheck.Editor
             while(t!=null){parts.Push(t.name+"["+t.GetSiblingIndex()+"]");t=t.parent;}
             return string.Join("/",parts.ToArray());
         }
-        static bool Excluded(Transform t)
+        internal static bool Excluded(Transform t)
         {
             for(;t!=null;t=t.parent) if(t.CompareTag("EditorOnly") || (t.gameObject.hideFlags&HideFlags.DontSaveInBuild)!=0) return true;
             return false;
         }
         static bool Exported(Transform t,Scene scene){return t && t.gameObject.scene==scene && !Excluded(t);}
+        internal static Mesh SharedMesh(Renderer renderer)
+        {
+            if (renderer is SkinnedMeshRenderer skin) return skin.sharedMesh;
+            if (renderer is MeshRenderer && renderer.TryGetComponent<MeshFilter>(out var filter))
+                return filter.sharedMesh;
+            return null;
+        }
         public static Report Scan(Scene scene, ScanSettings settings)
         {
             return Scan(scene, settings, null);
@@ -93,19 +100,24 @@ namespace WorldCheck.Editor
                         for(int i=0;i<mats.Length;i++)
                         {
                             var mat=mats[i]; if(!mat){add("WC009","slot "+i);continue;}
-                            if(!materials.Add(mat))continue;
-                            if(!mat.shader || mat.shader.name=="Hidden/InternalErrorShader"){add("WC013",mat.name);continue;}
-                            foreach(var key in mat.GetTexturePropertyNames()) {
-                                var tex=mat.GetTexture(key);
-                                if (!tex || !textures.Add(tex)) continue;
-                                m.maxTextureEdge=Math.Max(m.maxTextureEdge,Math.Max(tex.width,tex.height));
-                                hotspots?.RecordTexture(go, path, mat, key, tex);
+                            if (materials.Add(mat))
+                            {
+                                if (!mat.shader || mat.shader.name=="Hidden/InternalErrorShader") add("WC013",mat.name);
+                                else foreach (var key in mat.GetTexturePropertyNames())
+                                {
+                                    var tex = mat.GetTexture(key);
+                                    if (!tex) continue;
+                                    hotspots?.usage.Bind(mat, tex);
+                                    if (!textures.Add(tex)) continue;
+                                    m.maxTextureEdge=Math.Max(m.maxTextureEdge,Math.Max(tex.width,tex.height));
+                                    hotspots?.RecordTexture(go, path, mat, key, tex);
+                                }
                             }
+                            hotspots?.usage.MaterialSlot(go, mat);
                         }
-                        Mesh mesh=null;bool expected=false;
-                        if(ren is SkinnedMeshRenderer skin){mesh=skin.sharedMesh;m.skinnedRenderers++;expected=true;}
-                        else if(ren is MeshRenderer){var mf=go.GetComponent<MeshFilter>();mesh=mf?mf.sharedMesh:null;expected=true;}
-                        if(expected && !mesh)add("WC010","");
+                        var mesh = SharedMesh(ren);
+                        if (ren is SkinnedMeshRenderer) m.skinnedRenderers++;
+                        if (!mesh && (ren is MeshRenderer || ren is SkinnedMeshRenderer)) add("WC010","");
                         if(mesh){
                             if(mesh.subMeshCount>mats.Length)add("WC027",mesh.subMeshCount+" submeshes / "+mats.Length+" slots");
                             long triangles = 0;
@@ -150,6 +162,7 @@ namespace WorldCheck.Editor
                 if(!Exported(exit,scene))r.Add("WC031",PathOf(st.transform),st.gameObject.GetInstanceID());
                 else Probe(r,exit,colliders,"WC008");
             }
+            hotspots?.usage.Finish();
             r.Finish();return r;
         }
         static void Probe(Report r,Transform t,List<Collider> colliders,string rule)

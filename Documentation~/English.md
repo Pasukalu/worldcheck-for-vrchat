@@ -1,4 +1,4 @@
-# WorldCheck for VRChat · review build 1.3.0
+# WorldCheck for VRChat · review build 1.4.0
 
 A read-only preflight for an active Unity scene in a VRChat Worlds project. It creates a local inventory, links findings to the hierarchy, and exports self-contained HTML and JSON without uploading your scene. It is independent of VRChat.
 
@@ -7,6 +7,12 @@ A read-only preflight for an active Unity scene in a VRChat Worlds project. It c
 Use the Unity version recommended by [VRChat](https://creators.vrchat.com/sdk/upgrade/current-unity-version/) (2022.3.22f1 on the documentation checked) and an existing Worlds SDK 3.x project. Extract the ZIP so the manifest is at `Packages/com.pasukalu.worldcheck/package.json`, **or** select the TGZ via **Window → Package Manager → + → Add package from tarball**. Do not use both. The manifest includes VPM dependency metadata; there is no hosted VPM listing.
 
 Open **Tools → WorldCheck → World Inspector**. Choose PC for desktop or PCVR streaming, Android for standalone Android. Click **Scan active scene**, combine a severity filter with a rule ID, path or message search, then use **定位** for one object or **选中匹配对象** for all distinct matching objects still in the active scene. Exports include all findings from the scan. Changing active scenes clears the results. Explicitly save preferences to persist them in this project on this machine. Profile selection does not change import settings or build target. Reports preserve names and hierarchy paths; review before sharing.
+
+### Resource usage
+
+After scanning, expand **资源引用 / Resource usage**. Search by asset name or path, filter for resources shared by multiple objects, and page through ten rows at a time. Meshes rank by total triangles across active renderer instances, including all LODs. Materials and textures rank by distinct scene objects. Repeated slots and multiple materials referencing one texture on the same object count once. Assets with identical names remain separate.
+
+Use **选中资源** to select the asset or **选中引用对象** to select its users. The counts reflect the last scan. Selection rechecks those objects and skips stale references. Rescan to pick up new users. Only direct material texture properties are included. Runtime assignments, property blocks and other scenes are outside this inventory. It stays in the window and does not change the report schema.
 
 ### Performance hotspots
 
