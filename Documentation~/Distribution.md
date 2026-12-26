@@ -4,7 +4,7 @@ This is **release preparation, not a published VCC repository or a verified Unit
 
 ## Create a local listing
 
-Use a clean **Git checkout** with Git and Python 3.9+. From the checkout root (use `py -3` instead of `python3` on Windows if necessary):
+Use a clean **Git checkout** with Git and Python 3.9+. The archives are made from regular Git index blobs, not live working-tree bytes; unstaged package edits stop the build. If you intend to distribute a local change, review and stage the intended source files first. From the checkout root (use `py -3` instead of `python3` on Windows if necessary):
 
 ```sh
 python3 Tools~/vpm_test.py
@@ -13,7 +13,7 @@ python3 Tools~/vpm.py verify ../worldcheck-preview --base-url http://127.0.0.1:8
 python3 -m http.server 8765 --bind 127.0.0.1 --directory ../worldcheck-preview
 ```
 
-The build directory must be empty (or not exist), outside the checkout. Only the index and a versioned ZIP belong in it. Leave the server running during installation; it listens only on this computer. The download URL inside the ZIP and the listing both use the provided base URL. To prepare files for a different host, **rebuild** with its HTTPS directory URL, not the URL of `index.json`. No step uploads anything. Use a new `--preview N` number for changes a tester should receive: never replace an installed version with different contents. This is deliberately a **single-version preview listing**, not a production multi-version feed.
+The build directory must be empty (or not exist), outside the checkout. Only the index and a versioned ZIP belong in it. Leave the server running during installation; it listens only on this computer. The download URL inside the ZIP and the listing both use the provided base URL. To prepare files for a different host, **rebuild** with its HTTPS directory URL, not the URL of `index.json`. Use a direct directory URL without credentials, query, fragment, whitespace, invalid ports, dot segments or ambiguous separators. No step uploads anything or follows redirects. Offline verification does not validate what a remote host serves; before hosting, separately confirm the actual index and asset download URLs (including any redirect destinations) and compare the downloaded SHA-256. Use a new `--preview N` number for changes a tester should receive: never replace an installed version with different contents. This is deliberately a **single-version preview listing**, not a production multi-version feed.
 
 ## Review in VCC
 
@@ -25,7 +25,7 @@ The build directory must be empty (or not exist), outside the checkout. Only the
 ## What is verified
 
 - The ZIP has its package manifest at the root; there is no `package/` wrapper. Each version record mirrors the ZIP manifest, with the SHA-256 added **only in the listing**. This digest is independently recomputed locally; do not assume every VCC version enforces it.
-- Common packaging selects Git-tracked files from the public Editor/test source and documentation/tool allowlists. Untracked files, build products, SDK DLLs and private scene formats are not collected. Intentional new distributable documents/assets may need an explicit allowlist update. New tracked source must carry its Unity metadata.
-- The test command builds twice, compares both artifacts byte-for-byte, and rejects edited listing or archive contents. To rebuild the ordinary manual ZIP and UPM tarball without preview metadata, run `python3 Tools~/pack.py ../worldcheck-manual`. Source downloads can still be installed manually; the release scripts require a Git checkout.
+- Common packaging selects explicitly staged/committed regular Git blobs from the public Editor/test source and documentation/tool allowlists. Untracked files, build products, SDK DLLs and private scene formats are not collected. Intentional new distributable documents/assets may need an explicit allowlist update. New tracked source must carry its Unity metadata. Non-portable paths (including case/Unicode collisions) and symlink entries are rejected. The test directory and the older preview remain untouched when building a new preview number.
+- The test command builds twice, compares both artifacts byte-for-byte, and rejects edited listing or archive contents, ambiguous duplicate JSON fields, invalid URLs, non-regular ZIP entries and dirty package sources. To rebuild the ordinary manual ZIP and UPM tarball without preview metadata, run `python3 Tools~/pack.py ../worldcheck-manual`. Manual output names are unchanged; rebuilding a regular output file replaces its directory entry without writing through hard links, and symbolic link destinations are refused. Source downloads can still be installed manually; the release scripts require a Git checkout.
 
 Official references: [VRChat repository format](https://vcc.docs.vrchat.com/vpm/repos/), [VPM package manifests and prerelease settings](https://vcc.docs.vrchat.com/vpm/packages/), [adding community repositories](https://vcc.docs.vrchat.com/guides/community-repositories/).
