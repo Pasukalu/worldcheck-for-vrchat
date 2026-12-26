@@ -281,6 +281,26 @@ def run(args):
     print(f"PASS: {count} EditMode cases; red/green/invalid batch controls. See {out / 'summary.json'}")
 
 
+def failure_message(exc, windows):
+    message = str(exc)
+    # shutil.copytree wraps multiple entry failures in a shutil.Error containing
+    # stringified WinErrors. Also handle a direct OSError.winerror.
+    path_error = isinstance(exc, OSError) and (
+        getattr(exc, "winerror", None) in (3, 206)
+        or "[WinError 3]" in message or "[WinError 206]" in message)
+    if windows and path_error:
+        message += (
+            "\nOn Windows these errors can also indicate paths that are too long. "
+            "Check that the source path exists. Retry in a new short directory via "
+            "start.py --work-root D:\\ (or an existing short writable folder); "
+            "when invoking run.py directly, use a fresh short --output path. "
+            "If the source template itself is deeply nested, create a new blank Worlds template "
+            "at a shorter path. Do not edit the SDK or change system-wide settings; "
+            "the failed run directory is not reused."
+        )
+    return message
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     for name, hint in [("unity", "Licensed Editor executable"), ("template", "Blank VCC Worlds project"),
@@ -293,7 +313,7 @@ def main():
     try:
         run(ap.parse_args())
     except (ValueError, OSError, KeyError, TypeError, tarfile.TarError, ET.ParseError, subprocess.TimeoutExpired) as exc:
-        print("NOT VERIFIED: " + str(exc), file=sys.stderr)
+        print("NOT VERIFIED: " + failure_message(exc, sys.platform == "win32"), file=sys.stderr)
         return 1
     return 0
 
