@@ -370,9 +370,13 @@ namespace WorldCheck.Editor
             try {
                 created=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Additive);
                 ownsScene=created.IsValid() && !existing.Contains(created.handle) && string.IsNullOrEmpty(created.path);
-                if(!ownsScene || !created.isLoaded || created.rootCount!=0 ||
-                   !SceneManager.SetActiveScene(created) || SceneManager.GetActiveScene()!=created)
-                    throw new InvalidOperationException("Unity did not activate a new empty demo scene.");
+                if(!ownsScene || !created.isLoaded || created.rootCount!=0)
+                    throw new InvalidOperationException("Unity did not create a new empty demo scene.");
+                // NewScene(Additive) can already make the new scene active. Unity may return
+                // false for a redundant SetActiveScene even though the active scene is correct.
+                if(SceneManager.GetActiveScene()!=created)SceneManager.SetActiveScene(created);
+                if(SceneManager.GetActiveScene()!=created)
+                    throw new InvalidOperationException("Unity did not activate the new empty demo scene.");
 
                 // Every new root is recorded before adding components. Never use the user's
                 // previous hierarchy if a callback has switched the active scene.
