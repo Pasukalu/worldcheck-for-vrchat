@@ -31,6 +31,8 @@ BASELINE = {
     "MissingRenderMeshAndColliderMesh_AreDistinctFromMissingScripts",
     "FiltersDoNotChangeTheFullReportOrItsCounts",
     "DemoEntryOpensOnlyItsOwnUnsavedSceneAndRejectsSecondDemo",
+    "InspectorRejectsPrefabPreviewAndPlayingContexts",
+    "WarningCsvTrimsBlankEntriesButStillRejectsBlockingAndUnknownIds",
     "LocateRejectsForeignScenesAndMovedOrDestroyedObjects",
     "TextMeshSuppliesGeometryWithoutMeshFilter_OrdinaryRendererStillWarns",
     "MeshFilterExcludedFromBuild_DoesNotSupplyTriangleInventoryOrGeometry",
