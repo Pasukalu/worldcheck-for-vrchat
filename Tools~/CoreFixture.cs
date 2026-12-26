@@ -17,6 +17,9 @@ class CoreFixture {
                 Ok(r.findings.Count==0,id+" equality");
                 f.SetValue(r.metrics,Convert.ChangeType(limit+1,f.FieldType));r.Finish();
                 Ok(r.findings.Count==1 && r.findings[0].id==id && !r.HasBlockers,id+" > budget");
+                r.Finish();Ok(r.findings.Count==1,id+" repeated finish");
+                f.SetValue(r.metrics,Convert.ChangeType(limit,f.FieldType));r.Finish();
+                Ok(r.findings.Count==0,id+" back within budget");
             }
         }
         foreach(var id in Rules.Labels.Keys){
@@ -27,6 +30,19 @@ class CoreFixture {
             Ok(threw==Rules.IsBlocker(id),id+" validation");
             r=R(s);r.Add(id);Ok((r.findings.Count==1)==Rules.IsBlocker(id),id+" disable");
         }
+        // Finish is also used to re-evaluate a report after changing a metric or budget.
+        var repeated=R(ScanSettings.Android());
+        repeated.Add("WC001","World");repeated.Add("WC005","Spawn");
+        repeated.metrics.activeMirrors=1;repeated.metrics.triangles=long.MaxValue;
+        repeated.Finish();repeated.Finish();
+        Ok(repeated.findings.Select(f=>f.id).SequenceEqual(new[]{"WC001","WC005","WC014","WC019"}),
+            "repeated Finish must not duplicate budget warnings");
+        repeated.settings.disabledWarnings=new[]{"WC014"};repeated.metrics.activeMirrors=0;repeated.Finish();
+        Ok(repeated.findings.Select(f=>f.id).SequenceEqual(new[]{"WC001","WC005"}) && repeated.HasBlockers,
+            "remove stale budget warnings, preserve scan findings");
+        repeated.settings.disabledWarnings=new string[0];repeated.Finish();
+        Ok(repeated.findings.Count(f=>f.id=="WC014")==1 && repeated.findings.All(f=>f.id!="WC019"),
+            "re-enabled over-budget rule returns exactly once");
         var a=R(new ScanSettings());a.Add("WC005","B");a.Add("WC004","X");a.Add("WC005","A");a.Finish();
         Ok(a.findings.Select(x=>x.path).SequenceEqual(new[]{"X","A","B"}),"order");
         foreach(var s in new[]{new ScanSettings{supportDepth=float.NaN},new ScanSettings{triangles=-1},
@@ -36,6 +52,8 @@ class CoreFixture {
         if(args.Length>0){
             var sample=R(new ScanSettings());sample.scene="Gift <World> & \"光🌙\"";
             sample.Add("WC007","Hall\\入口\n灯",42);sample.Add("WC001");sample.Finish();
+            sample.metrics.triangles=long.MaxValue;sample.Finish();
+            sample.metrics.triangles=sample.settings.triangles;sample.Finish();
             var one=Output.Save(sample,args[0]);var two=Output.Save(sample,args[0]);Ok(one!=two,"distinct exports");
         }
         Console.WriteLine(n+" core assertions passed (no Unity runtime).");

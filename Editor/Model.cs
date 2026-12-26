@@ -62,6 +62,9 @@ namespace WorldCheck.Editor
         }
         public void Finish()
         {
+            // WC014–WC025 are derived from the current scene totals, not stored scan
+            // observations. Recalculate them rather than appending to an earlier pass.
+            findings.RemoveAll(f=>string.CompareOrdinal(f.id,"WC014")>=0 && string.CompareOrdinal(f.id,"WC025")<=0);
             Check("WC014",metrics.triangles,settings.triangles); Check("WC015",metrics.materials,settings.materials);
             Check("WC016",metrics.maxTextureEdge,settings.maxTextureEdge);
             Check("WC017",metrics.realtimeLights,settings.realtimeLights); Check("WC018",metrics.shadowLights,settings.shadowLights);
