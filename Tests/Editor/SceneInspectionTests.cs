@@ -13,24 +13,122 @@ using WorldCheck.Editor;
 
 namespace WorldCheck.Verification
 {
+    // Test-only ownership of synthetic scenes. Unity 2022 requires a saved scene
+    // before opening another additively. Never save or close a user's edited scene.
+    internal static class FixtureScenes
+    {
+        private static bool IsAcceptance => Environment.GetCommandLineArgs().Contains("-wcAcceptanceGateFixture");
+        private const string Green = "Assets/WorldCheckGreen.unity";
+        private const string Red = "Assets/WorldCheckRed.unity";
+
+        private static void RequirePreparedAcceptance()
+        {
+            Assert.That(Application.isBatchMode, Is.True);
+            var marker = Path.Combine(Directory.GetParent(Application.dataPath).FullName,
+                "worldcheck-environment.json");
+            Assert.That(File.Exists(marker), Is.True, "Disposable acceptance preparation must run first.");
+            Assert.That(AssetDatabase.LoadAssetAtPath<SceneAsset>(Green), Is.Not.Null);
+            Assert.That(AssetDatabase.LoadAssetAtPath<SceneAsset>(Red), Is.Not.Null);
+        }
+
+        internal static void PrepareAdditiveStage(bool forceAcceptanceSeed = false)
+        {
+            if (PrefabStageUtility.GetCurrentPrefabStage() != null || EditorApplication.isPlayingOrWillChangePlaymode)
+                Assert.Ignore("Use a disposable Worlds EditMode project in Main Stage.");
+            bool untitled = SceneManager.loadedSceneCount == 0;
+            for (int n = 0; n < SceneManager.sceneCount; n++)
+            {
+                var open = SceneManager.GetSceneAt(n);
+                if (open.isLoaded && string.IsNullOrEmpty(open.path)) untitled = true;
+            }
+            if (!untitled && !(forceAcceptanceSeed && IsAcceptance)) return;
+            if (!IsAcceptance) Assert.Ignore("Save the open scenes before running WorldCheck's isolated EditMode fixtures.");
+            RequirePreparedAcceptance();
+            for (int n = 0; n < SceneManager.sceneCount; n++)
+                Assert.That(SceneManager.GetSceneAt(n).isDirty, Is.False, "Do not close an edited scene.");
+            var saved = EditorSceneManager.OpenScene(Green, OpenSceneMode.Single);
+            Assert.That(saved.IsValid() && saved.isLoaded && saved.path == Green && !saved.isDirty, Is.True);
+            Assert.That(SceneManager.loadedSceneCount, Is.EqualTo(1));
+        }
+
+        internal static string CreateFolder()
+        {
+            var leaf = "__WorldCheckQa_" + Guid.NewGuid().ToString("N");
+            var folder = "Assets/" + leaf;
+            Assert.That(AssetDatabase.IsValidFolder(folder), Is.False);
+            var guid = AssetDatabase.CreateFolder("Assets", leaf);
+            Assert.That(AssetDatabase.GUIDToAssetPath(guid), Is.EqualTo(folder));
+            return folder;
+        }
+
+        internal static void DeleteFolder(string folder)
+        {
+            if (!string.IsNullOrEmpty(folder) && AssetDatabase.IsValidFolder(folder))
+                Assert.That(AssetDatabase.DeleteAsset(folder), Is.True, "Remove only our synthetic scene folder.");
+        }
+
+        internal static Scene CreateSavedScene(NewSceneMode mode, string path)
+        {
+            Assert.That(path.StartsWith("Assets/__WorldCheckQa_", StringComparison.Ordinal), Is.True);
+            Assert.That(AssetDatabase.LoadAssetAtPath<SceneAsset>(path), Is.Null);
+            Scene created = default;
+            try
+            {
+                if (IsAcceptance)
+                {
+                    RequirePreparedAcceptance();
+                    // Copy only the runner's known synthetic scene, not any user scene. Opening
+                    // a saved copy avoids SceneTemplateService's editor-specific save callbacks.
+                    Assert.That(AssetDatabase.CopyAsset(Red, path), Is.True);
+                    created = EditorSceneManager.OpenScene(path,
+                        mode == NewSceneMode.Single ? OpenSceneMode.Single : OpenSceneMode.Additive);
+                    Assert.That(created.IsValid() && created.isLoaded && created.path == path, Is.True);
+                    foreach (var root in created.GetRootGameObjects()) UnityEngine.Object.DestroyImmediate(root);
+                }
+                else
+                {
+                    created = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, mode);
+                    Assert.That(EditorSceneManager.SaveScene(created, path), Is.True);
+                }
+                Assert.That(created.IsValid() && created.isLoaded && created.path == path, Is.True);
+                return created;
+            }
+            catch
+            {
+                if (mode == NewSceneMode.Additive && created.IsValid() && created.isLoaded)
+                    EditorSceneManager.CloseScene(created, true);
+                throw;
+            }
+        }
+    }
+
     // Run in Unity Test Runner / EditMode in a dedicated VRChat Worlds project.
-    // Only in-memory additive scenes are created. Never save or modify the user's scene.
+    // Only owned temporary scene assets and in-memory changes; restore the previous active scene.
     public class SceneInspectionTests
     {
         private Scene previous, scene;
+        private string folder;
         private static readonly Vector3 Anchor = new Vector3(611, 5, 733);
 
         [SetUp] public void SetUp()
         {
+            FixtureScenes.PrepareAdditiveStage();
             previous = SceneManager.GetActiveScene();
-            scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-            SceneManager.SetActiveScene(scene);
+            folder = FixtureScenes.CreateFolder();
+            try
+            {
+                scene = FixtureScenes.CreateSavedScene(NewSceneMode.Additive, folder + "/Primary.unity");
+                SceneManager.SetActiveScene(scene);
+            }
+            catch { TearDown(); throw; }
         }
 
         [TearDown] public void TearDown()
         {
             if (previous.IsValid() && previous.isLoaded) SceneManager.SetActiveScene(previous);
             if (scene.IsValid() && scene.isLoaded) EditorSceneManager.CloseScene(scene, true);
+            FixtureScenes.DeleteFolder(folder);
+            folder = null;
         }
 
         private GameObject ObjectAt(string name, Vector3 point)
@@ -152,7 +250,7 @@ namespace WorldCheck.Verification
 
             // Leave all pre-existing user scenes alone; simulate single-scene eligibility above
             // and use two real additive scenes for the uncertain target path.
-            var other = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            var other = FixtureScenes.CreateSavedScene(NewSceneMode.Additive, folder + "/Other.unity");
             SceneManager.SetActiveScene(scene);
             var preview = EditorSceneManager.NewPreviewScene();
             try
@@ -218,7 +316,7 @@ namespace WorldCheck.Verification
         [Test] public void GroundInAnotherLoadedScene_DoesNotSupportInspectedSpawn()
         {
             Descriptor();
-            var other = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            var other = FixtureScenes.CreateSavedScene(NewSceneMode.Additive, folder + "/Other.unity");
             try
             {
                 Floor(other);
@@ -303,34 +401,13 @@ namespace WorldCheck.Verification
         const string BlockMessage = "WorldCheck: check WC001/WC002 in Tools > WorldCheck > World Inspector. Disable the optional gate in the inspector to bypass.";
         const string AmbiguousMessage = "WorldCheck skipped the optional build gate: no unambiguous single loaded authoring scene. Inspect the intended world scene before building.";
 
-        // The acceptance launcher explicitly creates this clean scene before restarting
-        // Unity's Test Runner. It may reopen a default empty scene on startup; open the
-        // actual saved synthetic fixture again, only for that dedicated batch invocation.
-        private static void PrepareAcceptanceGateScene()
-        {
-            if (!Environment.GetCommandLineArgs().Contains("-wcAcceptanceGateFixture")) return;
-            Assert.That(Application.isBatchMode, Is.True);
-            Assert.That(PrefabStageUtility.GetCurrentPrefabStage(), Is.Null);
-            Assert.That(EditorApplication.isPlayingOrWillChangePlaymode, Is.False);
-            var marker = Path.Combine(Directory.GetParent(Application.dataPath).FullName,
-                "worldcheck-environment.json");
-            Assert.That(File.Exists(marker), Is.True, "The disposable acceptance preparation must run first.");
-            const string path = "Assets/WorldCheckGreen.unity";
-            Assert.That(AssetDatabase.LoadAssetAtPath<SceneAsset>(path), Is.Not.Null);
-            for (int i = 0; i < SceneManager.sceneCount; i++)
-                Assert.That(SceneManager.GetSceneAt(i).isDirty, Is.False, "Do not close an edited scene.");
-            var saved = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
-            Assert.That(saved.IsValid() && saved.isLoaded && saved.path == path && !saved.isDirty, Is.True);
-            Assert.That(SceneManager.loadedSceneCount, Is.EqualTo(1));
-        }
-
         [Test] public void Callback_OnlyBlocksKnownSingleWorldErrorsWhenEnabled()
         {
             var type = AppDomain.CurrentDomain.GetAssemblies()
                 .Select(a => a.GetType("VRC.SDK3.Components.VRCSceneDescriptor", false))
                 .FirstOrDefault(t => t != null);
             if (type == null) Assert.Ignore("This test needs the public Worlds SDK.");
-            PrepareAcceptanceGateScene();
+            FixtureScenes.PrepareAdditiveStage(forceAcceptanceSeed: true);
             var setup = EditorSceneManager.GetSceneManagerSetup();
             if (setup.Length == 0 || setup.Any(s => string.IsNullOrEmpty(s.path)) ||
                 PrefabStageUtility.GetCurrentPrefabStage() != null || EditorApplication.isPlayingOrWillChangePlaymode)
@@ -346,9 +423,10 @@ namespace WorldCheck.Verification
             bool hadGate = EditorPrefs.HasKey(gateKey), oldGate = EditorPrefs.GetBool(gateKey, false);
             bool hadPc = EditorPrefs.HasKey(pcKey), hadAndroid = EditorPrefs.HasKey(androidKey);
             string oldPc = EditorPrefs.GetString(pcKey, ""), oldAndroid = EditorPrefs.GetString(androidKey, "");
+            string folder = FixtureScenes.CreateFolder();
             try
             {
-                var world = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                var world = FixtureScenes.CreateSavedScene(NewSceneMode.Single, folder + "/GateWorld.unity");
                 Assert.That(SceneManager.loadedSceneCount, Is.EqualTo(1));
                 EditorPrefs.DeleteKey(pcKey);
                 EditorPrefs.DeleteKey(androidKey);
@@ -388,7 +466,7 @@ namespace WorldCheck.Verification
                 Assert.That(gate.OnBuildRequested(VRCSDKRequestedBuildType.Scene), Is.True,
                     "the valid single world is no longer blocked");
 
-                var other = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+                var other = FixtureScenes.CreateSavedScene(NewSceneMode.Additive, folder + "/Other.unity");
                 SceneManager.SetActiveScene(other);
                 Assert.That(world.isLoaded && SceneManager.loadedSceneCount == 2, Is.True);
                 LogAssert.Expect(LogType.Warning, AmbiguousMessage);
@@ -401,6 +479,7 @@ namespace WorldCheck.Verification
                 if (hadPc) EditorPrefs.SetString(pcKey, oldPc); else EditorPrefs.DeleteKey(pcKey);
                 if (hadAndroid) EditorPrefs.SetString(androidKey, oldAndroid); else EditorPrefs.DeleteKey(androidKey);
                 EditorSceneManager.RestoreSceneManagerSetup(setup);
+                FixtureScenes.DeleteFolder(folder);
             }
         }
     }

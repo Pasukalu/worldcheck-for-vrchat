@@ -50,11 +50,13 @@ namespace WorldCheck.Verification
         [Test]
         public void LocateRejectsForeignScenesAndMovedOrDestroyedObjects()
         {
+            FixtureScenes.PrepareAdditiveStage();
             var previous = SceneManager.GetActiveScene();
+            var folder = FixtureScenes.CreateFolder();
             Scene first = default, second = default;
             try {
-                first = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-                second = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+                first = FixtureScenes.CreateSavedScene(NewSceneMode.Additive, folder + "/First.unity");
+                second = FixtureScenes.CreateSavedScene(NewSceneMode.Additive, folder + "/Second.unity");
                 SceneManager.SetActiveScene(first);
                 var target = new GameObject("SyntheticTarget");
                 var id = target.GetInstanceID();
@@ -91,6 +93,7 @@ namespace WorldCheck.Verification
                 if (previous.IsValid() && previous.isLoaded) SceneManager.SetActiveScene(previous);
                 if (second.IsValid() && second.isLoaded) EditorSceneManager.CloseScene(second, true);
                 if (first.IsValid() && first.isLoaded) EditorSceneManager.CloseScene(first, true);
+                FixtureScenes.DeleteFolder(folder);
             }
         }
     }

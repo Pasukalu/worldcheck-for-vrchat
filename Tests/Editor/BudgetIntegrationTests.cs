@@ -11,16 +11,25 @@ namespace WorldCheck.Verification
     public class BudgetIntegrationTests
     {
         private Scene previous, scene;
+        private string folder;
         [SetUp] public void SetUp()
         {
+            FixtureScenes.PrepareAdditiveStage();
             previous = SceneManager.GetActiveScene();
-            scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-            SceneManager.SetActiveScene(scene);
+            folder = FixtureScenes.CreateFolder();
+            try
+            {
+                scene = FixtureScenes.CreateSavedScene(NewSceneMode.Additive, folder + "/Primary.unity");
+                SceneManager.SetActiveScene(scene);
+            }
+            catch { TearDown(); throw; }
         }
         [TearDown] public void TearDown()
         {
             if (previous.IsValid() && previous.isLoaded) SceneManager.SetActiveScene(previous);
             if (scene.IsValid() && scene.isLoaded) EditorSceneManager.CloseScene(scene, true);
+            FixtureScenes.DeleteFolder(folder);
+            folder = null;
         }
         private Report Scan(ScanSettings s) => WorldScanner.Scan(scene, s);
         private static bool Has(Report r, string id) => r.findings.Any(f => f.id == id);
