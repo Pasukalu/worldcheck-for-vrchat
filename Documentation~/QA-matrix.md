@@ -57,7 +57,7 @@
 
 ## 官方能力边界与补测
 - [VPM 包格式](https://vcc.docs.vrchat.com/vpm/packages/)：本地 VCC 包与公开 package listing 是两件事。将开发包加进独立测试项目，不表示已上市或官方收录。
-- [SDK 公共 API](https://creators.vrchat.com/sdk/public-sdk-api/)与[构建回调](https://creators.vrchat.com/sdk/build-pipeline-callbacks-and-interfaces/)：不同程序集分开；可选门禁走 `IVRCSDKBuildRequestedCallback` 的 Scene 路径；Avatar 和默认关闭场景应放行。构建面板关闭时 TryGetBuilder 可能正常返回 false。不应为了扫描触发上传或修改序列化资源。
+- [SDK 公共 API](https://creators.vrchat.com/sdk/public-sdk-api/)与[构建回调](https://creators.vrchat.com/sdk/build-pipeline-callbacks-and-interfaces/)：不同程序集分开；可选门禁走 `IVRCSDKBuildRequestedCallback` 的 Scene 路径；Avatar 和默认关闭场景应放行；若打开多个场景、Prefab 模式或预览场景，或扫描因异常未完成，同样放行并让 SDK 自身检查。构建面板关闭时 TryGetBuilder 可能正常返回 false。不应为了扫描触发上传或修改序列化资源。
 - [出生](https://creators.vrchat.com/worlds/creating-your-first-world/)与[Station](https://creators.vrchat.com/worlds/components/vrc_station/)：默认出生在 descriptor；下向 raycast 是固定半径/高度的近似，不是全身胶囊、坡度、移动状态或所有 spawn radius 的证明。用两个不同身高、蹲姿/站姿实测入口和椅子出口。
 - [Unity Physics.Raycast](https://docs.unity3d.com/2022.3/Documentation/ScriptReference/Physics.Raycast.html)：起点在碰撞体内会漏检；触发器、关闭的碰撞体、编辑器专用对象和其他已加载场景不能算地面。本版按目标场景枚举实体 Collider 后单独作几何射线测试，避开 additive 场景混入；未模拟玩家碰撞矩阵，即使提示命中，层设置仍可能让玩家穿过。极薄或背向的单面物体也要实测。
 - [Android 优化指南](https://creators.vrchat.com/platforms/android/quest-content-optimization/)与[跨端](https://creators.vrchat.com/platforms/android/cross-platform-setup/)：PC 作者预算不代替 Android build+真机。检查拥挤公共区域、打开/关闭镜子、最差视角，记录头显帧时间、热稳定、内存与批次，再调整预算。

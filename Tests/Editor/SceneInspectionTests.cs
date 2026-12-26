@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.IO;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEditor;
@@ -302,12 +303,34 @@ namespace WorldCheck.Verification
         const string BlockMessage = "WorldCheck: check WC001/WC002 in Tools > WorldCheck > World Inspector. Disable the optional gate in the inspector to bypass.";
         const string AmbiguousMessage = "WorldCheck skipped the optional build gate: no unambiguous single loaded authoring scene. Inspect the intended world scene before building.";
 
+        // The acceptance launcher explicitly creates this clean scene before restarting
+        // Unity's Test Runner. It may reopen a default empty scene on startup; open the
+        // actual saved synthetic fixture again, only for that dedicated batch invocation.
+        private static void PrepareAcceptanceGateScene()
+        {
+            if (!Environment.GetCommandLineArgs().Contains("-wcAcceptanceGateFixture")) return;
+            Assert.That(Application.isBatchMode, Is.True);
+            Assert.That(PrefabStageUtility.GetCurrentPrefabStage(), Is.Null);
+            Assert.That(EditorApplication.isPlayingOrWillChangePlaymode, Is.False);
+            var marker = Path.Combine(Directory.GetParent(Application.dataPath).FullName,
+                "worldcheck-environment.json");
+            Assert.That(File.Exists(marker), Is.True, "The disposable acceptance preparation must run first.");
+            const string path = "Assets/WorldCheckGreen.unity";
+            Assert.That(AssetDatabase.LoadAssetAtPath<SceneAsset>(path), Is.Not.Null);
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+                Assert.That(SceneManager.GetSceneAt(i).isDirty, Is.False, "Do not close an edited scene.");
+            var saved = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+            Assert.That(saved.IsValid() && saved.isLoaded && saved.path == path && !saved.isDirty, Is.True);
+            Assert.That(SceneManager.loadedSceneCount, Is.EqualTo(1));
+        }
+
         [Test] public void Callback_OnlyBlocksKnownSingleWorldErrorsWhenEnabled()
         {
             var type = AppDomain.CurrentDomain.GetAssemblies()
                 .Select(a => a.GetType("VRC.SDK3.Components.VRCSceneDescriptor", false))
                 .FirstOrDefault(t => t != null);
             if (type == null) Assert.Ignore("This test needs the public Worlds SDK.");
+            PrepareAcceptanceGateScene();
             var setup = EditorSceneManager.GetSceneManagerSetup();
             if (setup.Length == 0 || setup.Any(s => string.IsNullOrEmpty(s.path)) ||
                 PrefabStageUtility.GetCurrentPrefabStage() != null || EditorApplication.isPlayingOrWillChangePlaymode)

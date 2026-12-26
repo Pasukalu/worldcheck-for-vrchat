@@ -16,7 +16,7 @@ import run
 
 
 
-def synthetic_report(path, red):
+def synthetic_report(path, red, version="0.1.0"):
     """Independent fixture; use exact report layout with escaped Unicode/details."""
     name = "WorldCheckRed" if red else "WorldCheckGreen"
     findings = [
@@ -24,7 +24,7 @@ def synthetic_report(path, red):
         dict(id="WC010", severity="Warning", blocking=False, message='No mesh <&> "光🌙"',
              path="Synthetic/空 <&>\nline")
     ] if red else []
-    report = dict(schema="worldcheck/1", scene=name, platform="PC", findings=findings,
+    report = dict(schema="worldcheck/1", version=version, scene=name, platform="PC", findings=findings,
                   metrics={"triangles": 0}, settings={"platform": "PC"})
     run.write_json(path / "report.json", report)
     html_rows = []
@@ -70,6 +70,7 @@ class RunnerTests(unittest.TestCase):
                      str(self.template), "--output", str(self.out), "--package", str(self.archive)]
         self.omit_named = self.bad_html = None
         self.omit_case = self.skip = self.same_red = self.bad_version = self.early_exit = False
+        self.bad_report_version = self.missing_green = False
         self.calls = []
 
     def cli(self):
@@ -86,6 +87,8 @@ class RunnerTests(unittest.TestCase):
         project = Path(value("-projectPath"))
         if "-runTests" in cmd:
             self.assertNotIn("-quit", cmd)
+            self.assertIn(run.GATE_FIXTURE_FLAG, cmd)
+            self.assertTrue((project / "Assets/WorldCheckGreen.unity").is_file())
             self.assertEqual(value("-assemblyNames"), run.ASSEMBLY)
             self.assertEqual(value("-testPlatform"), "EditMode")
             root = ET.Element("test-run", result="Passed")
@@ -104,6 +107,9 @@ class RunnerTests(unittest.TestCase):
             self.assertIn(run.PACKAGE, manifest["testables"])
             self.assertEqual(manifest["dependencies"][run.PACKAGE], "file:worldcheck-under-test.tgz")
             self.assertEqual((project / "Packages/worldcheck-under-test.tgz").read_bytes(), self.archive.read_bytes())
+            (project / "Assets/WorldCheckRed.unity").write_text("synthetic, not Unity", encoding="utf-8")
+            if not self.missing_green:
+                (project / "Assets/WorldCheckGreen.unity").write_text("synthetic, not Unity", encoding="utf-8")
             run.write_json(project / "worldcheck-environment.json", dict(
                 unity="wrong" if self.bad_version else "2022.3.22f1", worlds="3.10.7",
                 baseSdk="3.10.7", package="0.1.0"))
@@ -118,14 +124,14 @@ class RunnerTests(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 1)
         report = Path(value("-wcOutput")) / "WorldCheck-fresh"
         report.mkdir(parents=True)
-        html = synthetic_report(report, red or self.same_red)
+        html = synthetic_report(report, red or self.same_red, "0.0.0" if self.bad_report_version else "0.1.0")
         if self.bad_html == ("red" if red else "green"):
             (report / "report.html").write_text(html.replace("Profile: PC", "Profile: Android"), encoding="utf-8")
         return subprocess.CompletedProcess(cmd, int(red))
 
     def test_complete_cli_and_no_template_mutation(self):
         self.assertEqual(self.cli(), 0)
-        self.assertEqual(run.read_json(self.out / "summary.json")["editmode_passed"], 17)
+        self.assertEqual(run.read_json(self.out / "summary.json")["editmode_passed"], 22)
         self.assertEqual(len(self.calls), 5)
         self.assertEqual(run.read_json(self.pkgdir / "manifest.json"), {"dependencies": {}})
 
@@ -134,12 +140,45 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(self.cli(), 1)
 
     def test_missing_new_inspector_case_rejected(self):
-        self.omit_named = "LocateRejectsForeignScenesAndMovedOrDestroyedObjects"
+        self.omit_named = "LargeResultSetsFilterAndPageWithoutTruncatingTheReport"
         self.assertEqual(self.cli(), 1)
 
     def test_missing_new_scanner_case_rejected(self):
-        self.omit_named = "TextMeshSuppliesGeometryWithoutMeshFilter_OrdinaryRendererStillWarns"
+        self.omit_named = "VisibleFields_TraversesSharedAndCyclicManagedReferencesOncePerHost"
         self.assertEqual(self.cli(), 1)
+
+    def test_missing_gate_case_rejected(self):
+        self.omit_named = "Callback_OnlyBlocksKnownSingleWorldErrorsWhenEnabled"
+        self.assertEqual(self.cli(), 1)
+
+    def test_missing_prepared_gate_scene_rejected_before_editmode(self):
+        self.missing_green = True
+        self.assertEqual(self.cli(), 1)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_wrong_report_version_rejected(self):
+        self.bad_report_version = True
+        self.assertEqual(self.cli(), 1)
+        self.assertFalse((self.out / "summary.json").exists())
+
+    def test_nonfinite_json_report_rejected(self):
+        directory = self.root / "reports"
+        path = directory / "WorldCheck-synthetic"
+        path.mkdir(parents=True)
+        html = synthetic_report(path, True)
+        json_path = path / "report.json"
+        clean = json_path.read_text(encoding="utf-8")
+        # Both independent formats must remain strict JSON, not Python NaN/Infinity constants.
+        for literal in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(literal=literal):
+                json_path.write_text(clean.replace('"triangles": 0', '"triangles": ' + literal), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Non-finite JSON"):
+                    run.verify_scan(directory, True, "0.1.0")
+                json_path.write_text(clean, encoding="utf-8")
+                (path / "report.html").write_text(html.replace("&quot;triangles&quot;: 0", "&quot;triangles&quot;: " + literal), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Non-finite JSON"):
+                    run.verify_scan(directory, True, "0.1.0")
+                (path / "report.html").write_text(html, encoding="utf-8")
 
     def test_skipped_sdk_case_rejected(self):
         self.skip = True
@@ -166,7 +205,7 @@ class RunnerTests(unittest.TestCase):
         path.mkdir(parents=True)
         html_file = path / "report.html"
         red = synthetic_report(path, True)
-        self.assertEqual(run.verify_scan(directory, True), ["WC001", "WC010"])
+        self.assertEqual(run.verify_scan(directory, True, "0.1.0"), ["WC001", "WC010"])
         mutations = [
             ("Profile: PC", "Profile: Android"),
             ("2 findings", "999 findings"),
@@ -186,15 +225,15 @@ class RunnerTests(unittest.TestCase):
                 self.assertIn(before, red)
                 html_file.write_text(red.replace(before, after), encoding="utf-8")
                 with self.assertRaises(ValueError):
-                    run.verify_scan(directory, True)
+                    run.verify_scan(directory, True, "0.1.0")
         green = synthetic_report(path, False)
-        self.assertEqual(run.verify_scan(directory, False), [])
+        self.assertEqual(run.verify_scan(directory, False, "0.1.0"), [])
         for before, after in [("0 findings", "2 findings"), ("findings: none", "findings: present"),
                               ("No enabled rule reported an issue.", "Unexpected finding")]:
             with self.subTest(before=before):
                 html_file.write_text(green.replace(before, after), encoding="utf-8")
                 with self.assertRaises(ValueError):
-                    run.verify_scan(directory, False)
+                    run.verify_scan(directory, False, "0.1.0")
 
     def test_editor_exit_one_without_report_rejected(self):
         self.early_exit = True

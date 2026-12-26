@@ -78,7 +78,7 @@ def regression_and_pack(work):
         methods.update(re.findall(r"\[Test\]\s+public void (\w+)", test.read_text(encoding="utf-8-sig")))
     sys.path.insert(0, str(TOOLS / "acceptance"))
     import run as acceptance
-    require(acceptance.BASELINE <= methods, "Packaged test source misses an acceptance case")
+    require(acceptance.BASELINE == methods, "Update the acceptance baseline to match every named packaged EditMode fixture")
     guids = [re.search(r"^guid: ([0-9a-f]{32})$", data.decode(), re.MULTILINE).group(1)
              for path, data in files.items() if path.endswith(".meta")]
     require(len(guids) == len(set(guids)), "Duplicate Unity GUID")

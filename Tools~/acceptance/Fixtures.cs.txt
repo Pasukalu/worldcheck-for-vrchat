@@ -43,6 +43,8 @@ public static class WorldCheckAcceptance
         ground.transform.position = new Vector3(0, -0.5f, 0);
         ground.AddComponent<BoxCollider>().size = new Vector3(4, 0.5f, 4);
         Save(green, "Green");
+        if (green.isDirty || SceneManager.GetActiveScene() != green || SceneManager.loadedSceneCount != 1)
+            throw new InvalidOperationException("Expected the saved synthetic Green scene to be the only loaded authoring scene.");
 
         var versions = new Versions {
             unity = Application.unityVersion,

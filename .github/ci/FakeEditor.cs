@@ -30,7 +30,9 @@ internal static class FakeEditor
 
         if (args.Contains("-runTests"))
         {
-            if (args.Contains("-quit") || Arg(args, "-testPlatform") != "EditMode" ||
+            if (args.Contains("-quit") || !args.Contains("-wcAcceptanceGateFixture") ||
+                !File.Exists(Path.Combine(project, "Assets", "WorldCheckGreen.unity")) ||
+                Arg(args, "-testPlatform") != "EditMode" ||
                 Arg(args, "-assemblyNames") != "Pasukalu.WorldCheck.Editor.Tests")
                 throw new InvalidOperationException("Incorrect Unity Test Framework invocation");
             var suite = new XElement("test-suite", new XAttribute("type", "Assembly"),
@@ -59,6 +61,9 @@ internal static class FakeEditor
                         || !File.Exists(Path.Combine(project, "Assets", "Editor", "WorldCheckAcceptance.cs")))
                         throw new InvalidOperationException("Missing staged package or fixture");
                 }
+                // Placeholder files model only the launcher contract, never a real scene.
+                File.WriteAllText(Path.Combine(project, "Assets", "WorldCheckRed.unity"), "SIMULATED");
+                File.WriteAllText(Path.Combine(project, "Assets", "WorldCheckGreen.unity"), "SIMULATED");
                 File.WriteAllText(Path.Combine(project, "worldcheck-environment.json"),
                     JsonSerializer.Serialize(new { unity = "2022.3.22f1", worlds = "3.10.7",
                         baseSdk = "3.10.7", package = version }));
@@ -73,7 +78,7 @@ internal static class FakeEditor
                 if (Arg(args, "-wcPlatform") != "PC")
                     throw new InvalidOperationException("Unexpected synthetic profile");
                 var scene = Path.GetFileNameWithoutExtension(sceneAsset);
-                var report = new Report { scene = scene, settings = new ScanSettings(), platform = "PC" };
+                var report = new Report { scene = scene, settings = new ScanSettings(), platform = "PC", version = version };
                 if (scene == "WorldCheckRed")
                 {
                     report.Add("WC001");

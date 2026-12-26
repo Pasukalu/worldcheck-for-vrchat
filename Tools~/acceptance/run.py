@@ -14,6 +14,7 @@ from xml.etree import ElementTree as ET
 
 PACKAGE = "com.pasukalu.worldcheck"
 ASSEMBLY = "Pasukalu.WorldCheck.Editor.Tests"
+GATE_FIXTURE_FLAG = "-wcAcceptanceGateFixture"
 BASELINE = {
     "RepeatedCubeCountsInstancesButSharesMaterial_RequestsNoDrawCallOrFrameratePromise",
     "EditorOnlyParent_ExcludesChildRendererAndLight",
@@ -32,6 +33,11 @@ BASELINE = {
     "LocateRejectsForeignScenesAndMovedOrDestroyedObjects",
     "TextMeshSuppliesGeometryWithoutMeshFilter_OrdinaryRendererStillWarns",
     "MeshFilterExcludedFromBuild_DoesNotSupplyTriangleInventoryOrGeometry",
+    "LargeResultSetsFilterAndPageWithoutTruncatingTheReport",
+    "VisibleFields_TraversesSharedAndCyclicManagedReferencesOncePerHost",
+    "ReportVersionMatchesTheInstalledWorldCheckPackage",
+    "BuildGateRequiresAnUnambiguousLoadedAuthoringScene",
+    "Callback_OnlyBlocksKnownSingleWorldErrorsWhenEnabled",
 }
 
 
@@ -40,8 +46,14 @@ def check(condition, message):
         raise ValueError(message)
 
 
+def parse_json(text):
+    def reject_constant(value):
+        raise ValueError("Non-finite JSON number: " + value)
+    return json.loads(text, parse_constant=reject_constant)
+
+
 def read_json(path):
-    return json.loads(path.read_text(encoding="utf-8-sig"))
+    return parse_json(path.read_text(encoding="utf-8-sig"))
 
 
 def write_json(path, value):
@@ -150,17 +162,18 @@ def verify_html(path, report):
     check([text_content(x) for x in elements(main, "h2")] == ["Inventory", "Settings used"],
           "Missing or reordered HTML inventory/settings headings")
     pre = elements(main, "pre")
-    check(len(pre) == 2 and json.loads(text_content(pre[0])) == report["metrics"]
-          and json.loads(text_content(pre[1])) == report["settings"], "HTML inventory/settings disagrees with JSON")
+    check(len(pre) == 2 and parse_json(text_content(pre[0])) == report["metrics"]
+          and parse_json(text_content(pre[1])) == report["settings"], "HTML inventory/settings disagrees with JSON")
 
 
-def verify_scan(parent, red):
+def verify_scan(parent, red, expected_version):
     reports = list(parent.glob("WorldCheck-*/report.json"))
     check(len(reports) == 1, "Expected one new report in " + str(parent))
     report = read_json(reports[0])
     name = "WorldCheckRed" if red else "WorldCheckGreen"
     check(report["schema"] == "worldcheck/1" and report["platform"] == "PC" and report["scene"] == name,
           "Unexpected report identity")
+    check(report["version"] == expected_version, "Unexpected report version")
     findings = report["findings"]
     check(isinstance(findings, list) and isinstance(report["metrics"], dict)
           and isinstance(report["settings"], dict) and report["settings"]["platform"] == report["platform"],
@@ -240,9 +253,12 @@ def run(args):
     check(identity["unity"] == args.editor_version and identity["worlds"] == args.sdk
           and identity["baseSdk"] == args.sdk and identity["package"] == pkg["version"],
           f"Unexpected actual editor/package versions: {identity}")
+    for scene in ("WorldCheckRed", "WorldCheckGreen"):
+        check((project / "Assets" / (scene + ".unity")).is_file(),
+              "Preparation did not save the synthetic " + scene + " scene")
     xml = out / "editmode.xml"
     execute("editmode", ["-runTests", "-testPlatform", "EditMode", "-assemblyNames", ASSEMBLY,
-                          "-testResults", xml])
+                          "-testResults", xml, GATE_FIXTURE_FLAG])
     count = verify_xml(xml)
     scans = {}
     for red in [True, False]:
@@ -251,7 +267,7 @@ def run(args):
         dest = out / (label + "-reports")
         execute(label, ["-executeMethod", "WorldCheck.Editor.Batch.Run", "-wcScene", scene,
                         "-wcPlatform", "PC", "-wcOutput", dest], 1 if red else 0)
-        scans[label] = verify_scan(dest, red)
+        scans[label] = verify_scan(dest, red, identity["package"])
     # A compilation/licensing failure must not be mistaken for Batch's expected exit.
     execute("invalid", ["-executeMethod", "WorldCheck.Editor.Batch.Run", "-wcScene",
                         "Assets/DoesNotExist.unity", "-wcOutput", out / "invalid-reports"], 2)
