@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using NUnit.Framework;
 using UnityEditor.SceneManagement;
@@ -9,6 +10,39 @@ namespace WorldCheck.Verification
 {
     public class InspectorSnapshotTests
     {
+        [Test]
+        public void InspectorRejectsPrefabPreviewAndPlayingContexts()
+        {
+            FixtureScenes.PrepareAdditiveStage();
+            var actual=SceneManager.GetActiveScene();
+            Assert.IsTrue(WorldWindow.CanScanScene(actual,false,false));
+            Assert.IsFalse(WorldWindow.CanScanScene(actual,true,false));
+            Assert.IsFalse(WorldWindow.CanScanScene(actual,false,true));
+            Assert.IsFalse(WorldWindow.CanScanScene(default,false,false));
+            var preview=EditorSceneManager.NewPreviewScene();
+            try {
+                Assert.IsTrue(preview.IsValid());
+                Assert.IsTrue(EditorSceneManager.IsPreviewScene(preview));
+                Assert.IsFalse(WorldWindow.CanScanScene(preview,false,false));
+            } finally {
+                EditorSceneManager.ClosePreviewScene(preview);
+            }
+        }
+
+        [Test]
+        public void WarningCsvTrimsBlankEntriesButStillRejectsBlockingAndUnknownIds()
+        {
+            CollectionAssert.AreEqual(new[]{"WC010","WC015"},WorldWindow.ParseWarningIds(" ,wc010, , WC015,,, "));
+            Assert.AreEqual(0,WorldWindow.ParseWarningIds("   , ").Length);
+            Assert.AreEqual(0,WorldWindow.ParseWarningIds(null).Length);
+            var settings=new ScanSettings{disabledWarnings=WorldWindow.ParseWarningIds("wc010, ")};
+            Assert.DoesNotThrow(()=>settings.Validate());
+            settings.disabledWarnings=WorldWindow.ParseWarningIds("WC001, ");
+            Assert.Throws<ArgumentException>(()=>settings.Validate());
+            settings.disabledWarnings=WorldWindow.ParseWarningIds("unknown");
+            Assert.Throws<ArgumentException>(()=>settings.Validate());
+        }
+
         [Test]
         public void DemoEntryOpensOnlyItsOwnUnsavedSceneAndRejectsSecondDemo()
         {
@@ -22,6 +56,8 @@ namespace WorldCheck.Verification
                 Assert.IsTrue(demo.IsValid() && demo.isLoaded && string.IsNullOrEmpty(demo.path));
                 Assert.AreEqual(demo,SceneManager.GetActiveScene());
                 Assert.AreEqual(sceneCount+1,SceneManager.sceneCount);
+                Assert.IsTrue(WorldWindow.CanScanScene(demo,false,false),"A normal additive scene can still be scanned explicitly.");
+                Assert.IsFalse(BuildGate.CanInspectScene(demo,SceneManager.loadedSceneCount,false),"Gate must skip ambiguous additive scenes.");
                 CollectionAssert.AreEquivalent(originalRoots,original.GetRootGameObjects().Select(x=>x.GetInstanceID()).ToArray());
                 CollectionAssert.AreEquivalent(new[]{"Demo_Floor","Demo_EmptyMesh","Demo_Light"},
                     demo.GetRootGameObjects().Select(x=>x.name).ToArray());
@@ -112,13 +148,13 @@ namespace WorldCheck.Verification
                 Assert.IsNull(snapshot.Resolve(second, id));
                 Assert.AreSame(target, snapshot.Resolve(first, id));
                 Assert.IsTrue(snapshot.CanExport(first));
-                Object.DestroyImmediate(deletedHere);
+                UnityEngine.Object.DestroyImmediate(deletedHere);
                 Assert.IsNull(snapshot.Resolve(first, deletedId));
                 var unrelated = new GameObject("Unrelated");
                 Assert.IsNull(snapshot.Resolve(first, unrelated.GetInstanceID()), "Only captured finding objects may be located.");
                 SceneManager.MoveGameObjectToScene(target, second);
                 Assert.IsNull(snapshot.Resolve(first, id));
-                Object.DestroyImmediate(target);
+                UnityEngine.Object.DestroyImmediate(target);
                 Assert.IsNull(snapshot.Resolve(first, id));
                 snapshot.MarkStale();
                 Assert.IsFalse(snapshot.CanExport(first));

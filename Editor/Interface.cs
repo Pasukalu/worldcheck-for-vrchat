@@ -164,7 +164,7 @@ namespace WorldCheck.Editor
         static readonly string[] Levels = {"全部", "错误", "警告", "信息"};
         ScanSettings settings; InspectorSnapshot snapshot; InspectorSnapshot.Level level;
         int page;
-        bool android,editing;Vector2 scroll; string error,filter="",disabled="";
+        bool android,editing,settingsDirty;Vector2 scroll; string error,filter="",disabled="";
         [MenuItem("Tools/WorldCheck/World Inspector")]
         public static void Open(){GetWindow<WorldWindow>("WorldCheck");}
         void OnEnable()
@@ -198,19 +198,36 @@ namespace WorldCheck.Editor
         void OnSceneClosing(Scene scene,bool removingScene){if(snapshot!=null&&snapshot.IsFor(scene)){snapshot=null;Repaint();}}
         void OnPlayModeChanged(PlayModeStateChange state){snapshot=null;Repaint();}
         void Load(){try{settings=Preferences.Get(android);error=null;}catch(Exception e){settings=android?ScanSettings.Android():new ScanSettings();error=e.Message;}
-            disabled=string.Join(",",settings.disabledWarnings??new string[0]);}
+            disabled=string.Join(",",settings.disabledWarnings??new string[0]);settingsDirty=false;}
+
+        // The normal active scene is not the visible Prefab isolation stage.
+        internal static bool CanScanScene(Scene scene,bool playing,bool prefabStageOpen)
+        {
+            return !playing && !prefabStageOpen && scene.IsValid() && scene.isLoaded &&
+                !EditorSceneManager.IsPreviewScene(scene);
+        }
+
         void OnGUI()
         {
             scroll=EditorGUILayout.BeginScrollView(scroll);
             EditorGUILayout.LabelField("WorldCheck / 世界发布前检查",EditorStyles.boldLabel);
             var scene=SceneManager.GetActiveScene();
+            bool prefabStageOpen=PrefabStageUtility.GetCurrentPrefabStage()!=null;
+            bool canScan=CanScanScene(scene,EditorApplication.isPlayingOrWillChangePlaymode,prefabStageOpen);
             if(snapshot!=null && !snapshot.IsFor(scene))snapshot=null;
+            if(snapshot!=null && !canScan)snapshot.MarkStale();
             EditorGUILayout.LabelField("当前场景 / Active scene",!scene.IsValid()?"(无活动场景 / No active scene)":(string.IsNullOrEmpty(scene.name)?"(未保存 / Untitled)":scene.name));
             EditorGUILayout.HelpBox("只读静态检查。PC / Android 是自定预算，不代表上传资格、帧率或联机实测。",MessageType.Info);
             bool next=GUILayout.Toolbar(android?1:0,new[]{"PC / PCVR","Android 独立运行"})==1;
             if(next!=android){android=next;snapshot=null;Load();}
-            if(EditorGUILayout.ToggleLeft("VRChat SDK 构建前拦截明确错误（本机项目设置）",Preferences.Gate)!=Preferences.Gate)
-                Preferences.Gate=!Preferences.Gate;
+            bool gate=Preferences.Gate;
+            bool nextGate=EditorGUILayout.ToggleLeft("VRChat SDK 构建前拦截明确错误（本机项目设置）",gate);
+            if(nextGate!=gate)Preferences.Gate=nextGate;
+            if(nextGate) {
+                if(!BuildGate.CanInspectScene(scene,SceneManager.loadedSceneCount,prefabStageOpen))
+                    EditorGUILayout.HelpBox("门禁已开启，但当前无法明确定位唯一普通场景（多个场景、Prefab 模式等）。WorldCheck 会跳过此门禁，由 VRChat SDK 继续检查。",MessageType.Warning);
+                else EditorGUILayout.HelpBox("仅世界构建中的 WC001 / WC002 可阻止构建；扫描异常会放行。平台配置只改变预算，不切换 SDK 的构建目标。",MessageType.Info);
+            }
             editing=EditorGUILayout.Foldout(editing,"规则与预算 / Rules & budgets",true);
             if(editing){
                 EditorGUI.BeginChangeCheck();
@@ -223,13 +240,13 @@ namespace WorldCheck.Editor
                 settings.realtimeProbes=Edit("Realtime probes",settings.realtimeProbes);
                 settings.supportDepth=EditorGUILayout.FloatField("Ground probe depth (m)",settings.supportDepth);
                 disabled=EditorGUILayout.TextField("Ignore warnings (IDs, CSV)",disabled);
-                if(EditorGUI.EndChangeCheck())MarkStale();
+                if(EditorGUI.EndChangeCheck()){settingsDirty=true;MarkStale();}
                 EditorGUILayout.BeginHorizontal();
-                if(GUILayout.Button("保存本机设置"))Try(()=>{Prepare();Preferences.Save(settings);});
+                if(GUILayout.Button("保存本机设置"))Try(()=>{Prepare();Preferences.Save(settings);settingsDirty=false;});
                 if(GUILayout.Button("恢复预设")){Preferences.Reset(android);Load();snapshot=null;}
                 EditorGUILayout.EndHorizontal();
             }
-            bool canScan=!EditorApplication.isPlayingOrWillChangePlaymode && scene.IsValid() && scene.isLoaded;
+            if(settingsDirty)EditorGUILayout.HelpBox("预算或忽略列表尚未保存。切换档位、关闭窗口或重新加载会丢弃这些修改。",MessageType.Warning);
             using(new EditorGUI.DisabledScope(!canScan)) {
                 if(GUILayout.Button("扫描当前场景 / Scan active scene",GUILayout.Height(32)))Try(()=>{
                     snapshot=null;page=0;Prepare();
@@ -237,7 +254,7 @@ namespace WorldCheck.Editor
                     var frozen=JsonUtility.FromJson<ScanSettings>(JsonUtility.ToJson(settings));
                     snapshot=new InspectorSnapshot(scene,WorldScanner.Scan(scene,frozen));});
             }
-            if(!canScan)EditorGUILayout.HelpBox("请在编辑模式打开有效场景后扫描。",MessageType.Info);
+            if(!canScan)EditorGUILayout.HelpBox("请退出播放、Prefab 或预览模式，并打开有效的普通编辑场景后扫描。",MessageType.Info);
             if(!string.IsNullOrEmpty(error))EditorGUILayout.HelpBox(error,MessageType.Warning);
             if(snapshot!=null){
                 // Modal export pickers may dispatch scene and project events while this GUI event
@@ -274,7 +291,7 @@ namespace WorldCheck.Editor
                     EditorGUILayout.LabelField(f.message,EditorStyles.wordWrappedLabel);
                     if(f.instanceId!=0){
                         var obj=displayed.Resolve(SceneManager.GetActiveScene(),f.instanceId);
-                        using(new EditorGUI.DisabledScope(!obj))
+                        using(new EditorGUI.DisabledScope(!canScan || !obj))
                             if(GUILayout.Button("定位 / "+f.path,EditorStyles.miniButton)){
                                 Selection.activeObject=obj;EditorGUIUtility.PingObject(obj);
                             }
@@ -293,14 +310,20 @@ namespace WorldCheck.Editor
             string path=EditorUtility.OpenFolderPanel("选择本地报告目录","","");
             if(string.IsNullOrEmpty(path))return;
             // The modal picker can pump editor events. Recheck the exact snapshot after it closes.
-            if(snapshot!=selected || !selected.CanExport(SceneManager.GetActiveScene()) || EditorApplication.isPlayingOrWillChangePlaymode)
+            var scene=SceneManager.GetActiveScene();
+            if(snapshot!=selected || !selected.CanExport(scene) ||
+               !CanScanScene(scene,EditorApplication.isPlayingOrWillChangePlaymode,PrefabStageUtility.GetCurrentPrefabStage()!=null))
                 throw new InvalidOperationException("扫描结果已失效，请重新扫描后导出。");
             string dir=Output.Save(selected.Report,path);
             EditorUtility.RevealInFinder(Path.Combine(dir,"report.html"));
         }
 
         static int Edit(string label,int value){return EditorGUILayout.IntField(label,value);}
-        void Prepare(){settings.disabledWarnings=Array.ConvertAll((disabled??"").Split(new[]{','},StringSplitOptions.RemoveEmptyEntries),s=>s.Trim().ToUpperInvariant());settings.Validate();}
+        internal static string[] ParseWarningIds(string csv)
+        {
+            return Array.FindAll(Array.ConvertAll((csv??"").Split(','),s=>s.Trim().ToUpperInvariant()),s=>s.Length>0);
+        }
+        void Prepare(){settings.disabledWarnings=ParseWarningIds(disabled);settings.Validate();}
         void Try(Action act){try{error=null;act();}catch(ExitGUIException){throw;}catch(Exception e){error=e.Message;Repaint();}}
     }
     public static class Demo
