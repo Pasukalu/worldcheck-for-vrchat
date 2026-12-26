@@ -1,4 +1,4 @@
-# WorldCheck for VRChat · review build 1.2.0
+# WorldCheck for VRChat · review build 1.3.0
 
 A read-only preflight for an active Unity scene in a VRChat Worlds project. It creates a local inventory, links findings to the hierarchy, and exports self-contained HTML and JSON without uploading your scene. It is independent of VRChat.
 
@@ -7,6 +7,16 @@ A read-only preflight for an active Unity scene in a VRChat Worlds project. It c
 Use the Unity version recommended by [VRChat](https://creators.vrchat.com/sdk/upgrade/current-unity-version/) (2022.3.22f1 on the documentation checked) and an existing Worlds SDK 3.x project. Extract the ZIP so the manifest is at `Packages/com.pasukalu.worldcheck/package.json`, **or** select the TGZ via **Window → Package Manager → + → Add package from tarball**. Do not use both. The manifest includes VPM dependency metadata; there is no hosted VPM listing.
 
 Open **Tools → WorldCheck → World Inspector**. Choose PC for desktop or PCVR streaming, Android for standalone Android. Click **Scan active scene**, combine a severity filter with a rule ID, path or message search, then use **定位** for one object or **选中匹配对象** for all distinct matching objects still in the active scene. Exports include all findings from the scan. Changing active scenes clears the results. Explicitly save preferences to persist them in this project on this machine. Profile selection does not change import settings or build target. Reports preserve names and hierarchy paths; review before sharing.
+
+### Performance hotspots
+
+Expand **性能热点** after scanning. Each tab lists up to ten candidates even when the scene is under budget. **定位对象** selects the scene object.
+
+- Meshes rank active renderer instances by triangle count, including skinned meshes and all LODs. The percentage uses the full scene inventory.
+- Textures rank unique directly referenced textures by longest edge. The row shows the first referencing renderer, material and property. **选中贴图** selects the texture. The budget marker uses the settings captured during the scan.
+- Realtime and mixed lights list shadowed points first, then other shadow casters, then lights without shadows.
+
+These priorities do not measure GPU time or texture memory. They stay in the window, independent of finding filters, exports and the build gate. Rescan after editing the scene.
 
 ### Compare scans
 

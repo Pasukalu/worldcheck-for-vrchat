@@ -44,6 +44,11 @@ namespace WorldCheck.Editor
         static bool Exported(Transform t,Scene scene){return t && t.gameObject.scene==scene && !Excluded(t);}
         public static Report Scan(Scene scene, ScanSettings settings)
         {
+            return Scan(scene, settings, null);
+        }
+
+        internal static Report Scan(Scene scene, ScanSettings settings, Hotspots hotspots)
+        {
             if(!scene.IsValid()||!scene.isLoaded)throw new ArgumentException("WorldCheck requires a loaded scene.");
             if(settings==null)throw new ArgumentNullException(nameof(settings)); settings.Validate();
             // Refresh query poses after editor transform drags; no time step, asset writes or scene edits.
@@ -91,8 +96,11 @@ namespace WorldCheck.Editor
                             if(!materials.Add(mat))continue;
                             if(!mat.shader || mat.shader.name=="Hidden/InternalErrorShader"){add("WC013",mat.name);continue;}
                             foreach(var key in mat.GetTexturePropertyNames()) {
-                                var tex=mat.GetTexture(key);if(tex && textures.Add(tex))
-                                    m.maxTextureEdge=Math.Max(m.maxTextureEdge,Math.Max(tex.width,tex.height)); }
+                                var tex=mat.GetTexture(key);
+                                if (!tex || !textures.Add(tex)) continue;
+                                m.maxTextureEdge=Math.Max(m.maxTextureEdge,Math.Max(tex.width,tex.height));
+                                hotspots?.RecordTexture(go, path, mat, key, tex);
+                            }
                         }
                         Mesh mesh=null;bool expected=false;
                         if(ren is SkinnedMeshRenderer skin){mesh=skin.sharedMesh;m.skinnedRenderers++;expected=true;}
@@ -100,11 +108,16 @@ namespace WorldCheck.Editor
                         if(expected && !mesh)add("WC010","");
                         if(mesh){
                             if(mesh.subMeshCount>mats.Length)add("WC027",mesh.subMeshCount+" submeshes / "+mats.Length+" slots");
-                            for(int i=0;i<mesh.subMeshCount;i++)if(mesh.GetTopology(i)==MeshTopology.Triangles)m.triangles+=mesh.GetIndexCount(i)/3;
+                            long triangles = 0;
+                            for(int i=0;i<mesh.subMeshCount;i++)if(mesh.GetTopology(i)==MeshTopology.Triangles)triangles+=mesh.GetIndexCount(i)/3;
+                            m.triangles += triangles;
+                            hotspots?.RecordMesh(go, path, mesh, triangles);
                         }
                     }
                     if(c is Light light && enabled && light.lightmapBakeType!=LightmapBakeType.Baked){
-                        m.realtimeLights++;if(light.shadows!=LightShadows.None)m.shadowLights++; }
+                        m.realtimeLights++;if(light.shadows!=LightShadows.None)m.shadowLights++;
+                        hotspots?.RecordLight(go, path, light);
+                    }
                     if(c is ReflectionProbe probe && enabled && probe.mode==ReflectionProbeMode.Realtime){
                         m.realtimeProbes++; if(probe.refreshMode==ReflectionProbeRefreshMode.EveryFrame)add("WC028",""); }
                     if(c is AudioSource && enabled)m.audioSources++;

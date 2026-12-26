@@ -26,6 +26,113 @@ namespace WorldCheck.Verification
         private static bool Has(Report r, string id) => r.findings.Any(f => f.id == id);
         private static Type Find(string name) => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(name, false)).FirstOrDefault(t => t != null);
 
+        [Test] public void MeshHotspots_KeepLargestInstancesAndBreakTiesByPath()
+        {
+            for (int i = 0; i < 12; i++)
+                GameObject.CreatePrimitive(PrimitiveType.Cube).name = $"Block{11-i:D2}";
+            var sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            var rows = new Hotspots();
+            var report = WorldScanner.Scan(scene, new ScanSettings(), rows);
+            Assert.That(rows.meshes.Count, Is.EqualTo(10));
+            Assert.That(rows.meshes[0].owner, Is.SameAs(sphere));
+            Assert.That(rows.meshes[0].rank, Is.EqualTo(report.metrics.triangles - 12 * 12));
+            Assert.That(rows.meshes[1].owner.name, Is.EqualTo("Block00"));
+            Assert.That(rows.meshes[9].owner.name, Is.EqualTo("Block08"));
+        }
+
+        [Test] public void MeshHotspots_CountSkinnedTrianglesAndIgnoreLineSubmeshes()
+        {
+            var mesh = new Mesh { name = "SyntheticMesh" };
+            try
+            {
+                mesh.vertices = new[] { Vector3.zero, Vector3.right, Vector3.up };
+                mesh.subMeshCount = 2;
+                mesh.SetIndices(new[] { 0, 1, 2 }, MeshTopology.Triangles, 0);
+                mesh.SetIndices(new[] { 0, 1, 1, 2 }, MeshTopology.Lines, 1);
+                var skin = new GameObject("Skin").AddComponent<SkinnedMeshRenderer>();
+                skin.sharedMesh = mesh;
+                var rows = new Hotspots();
+                var report = WorldScanner.Scan(scene, new ScanSettings(), rows);
+                Assert.That(rows.meshes.Single().rank, Is.EqualTo(1));
+                Assert.That(report.metrics.triangles, Is.EqualTo(1));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(mesh); }
+        }
+
+        [Test] public void TextureHotspots_DeduplicateAndUseLongestEdgeWithoutChangingReport()
+        {
+            var tall = new Texture2D(8, 64) { name = "TallFixture" };
+            var square = new Texture2D(32, 32) { name = "SquareFixture" };
+            var shader = Shader.Find("Unlit/Texture");
+            var materials = new[] { new Material(shader), new Material(shader), new Material(shader) };
+            try
+            {
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                    materials[i].mainTexture = i == 0 ? square : tall;
+                    go.GetComponent<MeshRenderer>().sharedMaterial = materials[i];
+                }
+                var settings = new ScanSettings { maxTextureEdge = 32 };
+                var reference = ReportJson.Encode(Scan(settings));
+                var rows = new Hotspots();
+                var report = WorldScanner.Scan(scene, settings, rows);
+                Assert.That(rows.textures.Count, Is.EqualTo(2));
+                Assert.That(rows.textures[0].texture, Is.SameAs(tall));
+                Assert.That(rows.textures[0].rank, Is.EqualTo(64));
+                Assert.That(rows.textures[0].owner.GetComponent<MeshRenderer>().sharedMaterial.mainTexture, Is.SameAs(tall));
+                Assert.That(rows.textures[1].texture, Is.SameAs(square));
+                Assert.That(Has(report, "WC016"), Is.True);
+                Assert.That(ReportJson.Encode(report), Is.EqualTo(reference));
+            }
+            finally
+            {
+                foreach (var material in materials) UnityEngine.Object.DestroyImmediate(material);
+                UnityEngine.Object.DestroyImmediate(tall);
+                UnityEngine.Object.DestroyImmediate(square);
+            }
+        }
+
+        [Test] public void LightHotspots_PrioritizeShadowedPointsAndExcludeBakedOrDisabledLights()
+        {
+            Light Add(string name, LightType type, LightShadows shadows, LightmapBakeType bake)
+            {
+                var light = new GameObject(name).AddComponent<Light>();
+                light.type = type;
+                light.lightmapBakeType = bake;
+                light.shadows = shadows;
+                return light;
+            }
+            var plain = Add("A", LightType.Point, LightShadows.None, LightmapBakeType.Realtime);
+            var spot = Add("B", LightType.Spot, LightShadows.Soft, LightmapBakeType.Mixed);
+            var point = Add("C", LightType.Point, LightShadows.Hard, LightmapBakeType.Realtime);
+            Add("Baked", LightType.Point, LightShadows.Soft, LightmapBakeType.Baked);
+            Add("Disabled", LightType.Point, LightShadows.Soft, LightmapBakeType.Realtime).enabled = false;
+            var rows = new Hotspots();
+            var report = WorldScanner.Scan(scene, new ScanSettings(), rows);
+            Assert.That(rows.lights.Select(x => x.owner), Is.EqualTo(new[] { point.gameObject, spot.gameObject, plain.gameObject }));
+            Assert.That(report.metrics.realtimeLights, Is.EqualTo(3));
+            Assert.That(report.metrics.shadowLights, Is.EqualTo(2));
+        }
+
+        [Test] public void Hotspots_ExcludeInactiveAndEditorOnlySubtrees()
+        {
+            var parent = new GameObject("Preview");
+            var child = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            child.transform.SetParent(parent.transform);
+            child.AddComponent<Light>().lightmapBakeType = LightmapBakeType.Realtime;
+            foreach (bool active in new[] { false, true })
+            {
+                parent.SetActive(active);
+                if (active) parent.tag = "EditorOnly";
+                var rows = new Hotspots();
+                WorldScanner.Scan(scene, new ScanSettings(), rows);
+                Assert.That(rows.meshes, Is.Empty);
+                Assert.That(rows.textures, Is.Empty);
+                Assert.That(rows.lights, Is.Empty);
+            }
+        }
+
         [Test] public void RepeatedCubeCountsInstancesButSharesMaterial_RequestsNoDrawCallOrFrameratePromise()
         {
             var a = GameObject.CreatePrimitive(PrimitiveType.Cube);

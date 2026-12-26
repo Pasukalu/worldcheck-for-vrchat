@@ -2,6 +2,12 @@
 
 This package has three different verification layers. A successful lower layer is **not** evidence that the higher layer ran.
 
+## Version 1.3.0
+
+On Windows, Unity 2022.3.22f1c1 with Worlds SDK 3.10.7 and Test Framework 1.4.6 passed all 23 WorldCheck EditMode cases with exit 0 and no skips. The five new cases cover bounded per-instance rankings, mixed mesh topology, texture identity and report equivalence, light priority, and excluded subtrees. The standalone core passed 180 assertions and two export checks. These tests do not exercise interactive mouse clicks or measure rendering performance.
+
+The first full-project run passed 224 of 225 cases with no skips. The SDK test GraphNodeTests.CheckHelpUrlsForNodes("System") returned ConnectionError for the Microsoft System.Array documentation link. The same URL returned HTTP 200 in 1.46 seconds outside Unity. The SDK uses a one-second request timeout. No SDK code or tests were changed.
+
 ## Version 1.2.0
 
 Unity 2022.3.22f1c1 on Windows with Worlds SDK 3.10.7 and Unity Test Framework 1.4.6 passed all **18 WorldCheck EditMode cases** with exit 0 and no skips. Two new cases check per-rule changes across scans, including renamed and reordered objects, removed findings and incompatible settings. The independent core passed 180 assertions and two report export checks. The project-wide SDK results below belong to the previous release.
@@ -38,7 +44,7 @@ Use a disposable Worlds 3.x project and the officially supported Unity editor. S
 
 Open **Window → General → Test Runner → EditMode** and run **Pasukalu.WorldCheck.Editor.Tests**. Test sources are in `Tests/Editor`. The SDK-dependent tests explicitly skip if their public types cannot be found; **record skips separately**. Most tests use unsaved additive scenes. The two broken-reference fixtures create isolated Assets/__WorldCheckQa_<random> assets in a disposable project, delete only those fixtures, and restore the previous active scene. Do not run authoring tests in a production map project.
 
-For a fresh project, finish the first import separately with Unity -batchmode -quit -projectPath "/work/MyWorld" before launching the runner. Combining first import with the test run produced "Test tree is not available for PrebuildSetupTask" on one clean ZIP install. A subsequent run passed all 16 cases. For an automated runner, use the same supported Unity with `-batchmode -projectPath "/work/MyWorld" -runTests -testPlatform EditMode -assemblyNames Pasukalu.WorldCheck.Editor.Tests -testResults "/work/WorldCheck-results.xml" -logFile -`. Check both runtime exit state and XML. For version 1.2.0 require exit 0, 18 passing cases and zero failed, skipped or inconclusive cases. Remove the assembly filter to include the SDK’s own tests and omit -nographics for its graphics-dependent checks.
+For a fresh project, finish the first import separately with Unity -batchmode -quit -projectPath "/work/MyWorld" before launching the runner. Combining first import with the test run produced "Test tree is not available for PrebuildSetupTask" on one clean ZIP install. A subsequent run passed all 16 cases. For an automated runner, use the same supported Unity with `-batchmode -projectPath "/work/MyWorld" -runTests -testPlatform EditMode -assemblyNames Pasukalu.WorldCheck.Editor.Tests -testResults "/work/WorldCheck-results.xml" -logFile -`. Check both runtime exit state and XML. For version 1.3.0 require exit 0, 23 passing cases and zero failed, skipped or inconclusive cases. Remove the assembly filter to include the SDK’s own tests and omit -nographics for its graphics-dependent checks.
 
 **Manual negative control**: in the isolated demo, remove the demo empty mesh renderer, rerun and ensure WC010 disappears; add one active Worlds descriptor and ensure WC001 disappears. Candidate warnings are not success criteria for a rendered world.
 
@@ -59,5 +65,5 @@ ClientSim is helpful for initial spawn/interaction checks. In a local Build & Te
 
 ## Reproducing the package
 
-`python3 Tools~/pack.py /path/outside/the/package` creates both a flat VPM ZIP and a UPM tarball with identical payloads (the tarball uses a leading `package/` directory). Output excludes dotfiles and symbolic links. Unity asset GUIDs and archive metadata are deterministic. ZIP timestamps encode file content fingerprints, not release dates. For the upgrade regression, import the 1.1.0 ZIP (16 cases), close Unity, replace the embedded package with the 1.2.0 ZIP preserving timestamps, and require 18 passing cases on the next run without clearing Library. Only WorldCheck source, metadata, tests, and handbooks are included; Unity, the VRChat SDK and any licensed world assets are **not** redistributed.
+`python3 Tools~/pack.py /path/outside/the/package` creates both a flat VPM ZIP and a UPM tarball with identical payloads (the tarball uses a leading `package/` directory). Output excludes dotfiles and symbolic links. Unity asset GUIDs and archive metadata are deterministic. ZIP timestamps encode file content fingerprints, not release dates. For the upgrade regression, import the 1.2.0 ZIP (18 cases), close Unity, replace the embedded package with the 1.3.0 ZIP preserving timestamps, and require 23 passing cases on the next run without clearing Library. Only WorldCheck source, metadata, tests, and handbooks are included; Unity, the VRChat SDK and any licensed world assets are **not** redistributed.
 

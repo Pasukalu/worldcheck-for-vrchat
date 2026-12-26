@@ -119,6 +119,10 @@ namespace WorldCheck.Editor
     public sealed class WorldWindow:EditorWindow
     {
         static readonly string[] Levels = { "全部", "Error", "Warning", "Info" };
+        static readonly string[] HotspotTabs = { "模型", "贴图", "灯光" };
+        Hotspots hotspots;
+        int hotspotTab;
+        bool showHotspots;
         readonly List<Finding> visible = new List<Finding>();
         SortedDictionary<string, int> changes;
         bool showChanges = true;
@@ -137,6 +141,7 @@ namespace WorldCheck.Editor
         void SceneChanged(Scene previous, Scene current)
         {
             report = null;
+            hotspots = null;
             changes = null;
             visible.Clear();
             Repaint();
@@ -150,7 +155,7 @@ namespace WorldCheck.Editor
             var scene=SceneManager.GetActiveScene();EditorGUILayout.LabelField("当前场景 / Active scene",scene.name);
             EditorGUILayout.HelpBox("只读静态检查。PC / Android 是自定预算，不代表上传资格、帧率或联机实测。",MessageType.Info);
             bool next=GUILayout.Toolbar(android?1:0,new[]{"PC / PCVR","Android 独立运行"})==1;
-            if(next!=android){android=next;report=null;Load();}
+            if(next!=android){android=next;report=null;hotspots=null;Load();}
             if(EditorGUILayout.ToggleLeft("VRChat SDK 构建前拦截明确错误（本机项目设置）",Preferences.Gate)!=Preferences.Gate)
                 Preferences.Gate=!Preferences.Gate;
             editing=EditorGUILayout.Foldout(editing,"规则与预算 / Rules & budgets",true);
@@ -166,17 +171,20 @@ namespace WorldCheck.Editor
                 disabled=EditorGUILayout.TextField("Ignore warnings (IDs, CSV)",disabled);
                 EditorGUILayout.BeginHorizontal();
                 if(GUILayout.Button("保存本机设置"))Try(()=>{Prepare();Preferences.Save(settings);});
-                if(GUILayout.Button("恢复预设")){Preferences.Reset(android);Load();report=null;}
+                if(GUILayout.Button("恢复预设")){Preferences.Reset(android);Load();report=null;hotspots=null;}
                 EditorGUILayout.EndHorizontal();
             }
             if(GUILayout.Button("扫描当前场景 / Scan active scene",GUILayout.Height(32)))Try(()=>{
                 var previous = scannedScene == scene ? report : null;
                 report = null;
+                hotspots = null;
                 changes = null;
                 Prepare();
                 // Freeze the settings with the report even if budgets are edited later.
                 var snapshot=JsonUtility.FromJson<ScanSettings>(JsonUtility.ToJson(settings));
-                var nextReport=WorldScanner.Scan(scene,snapshot);
+                var inventory = new Hotspots();
+                var nextReport=WorldScanner.Scan(scene,snapshot,inventory);
+                hotspots = inventory;
                 changes=FindingView.Changes(previous,nextReport);
                 report=nextReport;
                 scannedScene=scene;});
@@ -185,6 +193,7 @@ namespace WorldCheck.Editor
                 EditorGUILayout.Space();EditorGUILayout.LabelField("上次扫描 / "+report.scene+" · "+report.platform+" · "+report.findings.Count+" 条",EditorStyles.boldLabel);
                 var m=report.metrics;EditorGUILayout.LabelField("三角形 "+m.triangles+"   材质 "+m.materials+"   灯光 "+m.realtimeLights+"   镜子 "+m.activeMirrors);
                 DrawChanges();
+                DrawHotspots();
                 if(GUILayout.Button("导出完整报告 HTML + JSON"))Try(()=>{
                     string path=EditorUtility.OpenFolderPanel("选择本地报告目录","","");if(path!=""){string dir=Output.Save(report,path);EditorUtility.RevealInFinder(Path.Combine(dir,"report.html"));}});
                 level=GUILayout.Toolbar(level, Levels);
@@ -213,6 +222,52 @@ namespace WorldCheck.Editor
                 else if(visible.Count==0)EditorGUILayout.HelpBox("当前筛选条件下没有匹配结果。",MessageType.Info);
             }EditorGUILayout.EndScrollView();
         }
+        void DrawHotspots()
+        {
+            if (hotspots == null) return;
+            showHotspots = EditorGUILayout.Foldout(showHotspots, $"性能热点 / 每类前 {Hotspots.Limit} 项", true);
+            if (!showHotspots) return;
+            hotspotTab = GUILayout.Toolbar(hotspotTab, HotspotTabs);
+            var rows = hotspotTab == 0 ? hotspots.meshes : hotspotTab == 1 ? hotspots.textures : hotspots.lights;
+            string hint = hotspotTab == 0 ? "按渲染器实例的三角形数排序，含所有 LOD。百分比为场景统计占比。" :
+                hotspotTab == 1 ? $"按最长边排序，贴图去重。预算 {report.settings.maxTextureEdge} px。定位首个引用对象。" :
+                "优先检查有阴影的点光源，再看其他有阴影的灯。仅含实时及混合灯，未测量 GPU 耗时。";
+            EditorGUILayout.LabelField(hint, EditorStyles.wordWrappedMiniLabel);
+            if (rows.Count == 0) EditorGUILayout.LabelField("此类别没有符合条件的对象。", EditorStyles.miniLabel);
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i];
+                string detail = row.detail;
+                if (hotspotTab == 0)
+                    detail = $"{row.rank:N0} 三角形 · {(double)row.rank / report.metrics.triangles:P1} · {detail}";
+                if (hotspotTab == 1 && row.rank > report.settings.maxTextureEdge)
+                    detail = "超预算 · " + detail;
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                EditorGUILayout.LabelField($"{i + 1}. {detail}", EditorStyles.wordWrappedLabel);
+                EditorGUILayout.LabelField(row.path, EditorStyles.wordWrappedMiniLabel);
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button("定位对象", EditorStyles.miniButton))
+                {
+                    if (row.owner && row.owner.scene == scannedScene && scannedScene == SceneManager.GetActiveScene())
+                        SelectAndPing(row.owner);
+                    else ShowNotification(new GUIContent("对象已失效，请重新扫描"));
+                }
+                if (hotspotTab == 1 && GUILayout.Button("选中贴图", EditorStyles.miniButton))
+                {
+                    if (row.texture) SelectAndPing(row.texture);
+                    else ShowNotification(new GUIContent("贴图已失效，请重新扫描"));
+                }
+                EditorGUILayout.EndHorizontal();
+                EditorGUILayout.EndVertical();
+            }
+        }
+
+        static void SelectAndPing(UnityEngine.Object target)
+        {
+            Selection.activeObject = target;
+            EditorGUIUtility.PingObject(target);
+        }
+
         void DrawChanges()
         {
             if (changes == null)
