@@ -3,9 +3,7 @@
   "rootNamespace": "WorldCheck.Verification",
   "references": [
     "Pasukalu.WorldCheck.Editor",
-    "VRC.SDKBase.Editor",
-    "UnityEngine.TestRunner",
-    "UnityEditor.TestRunner"
+    "VRC.SDKBase.Editor"
   ],
   "includePlatforms": [
     "Editor"
