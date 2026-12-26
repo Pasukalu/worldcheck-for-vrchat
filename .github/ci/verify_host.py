@@ -167,6 +167,8 @@ def check_wrapper(work, tfm, methods, expected_digest):
     run(cmd, cwd=ROOT, env=env)
     evidence, = temp.glob("worldcheck-acceptance-*/run/summary.json")
     summary = json.loads(evidence.read_text(encoding="utf-8"))
+    require(summary["readiness"]["syntheticSave"] is True and summary["readiness_attempts"] == 1,
+            "Wrapper did not verify simulated scene-template readiness")
     require(summary["editmode_passed"] == len(methods) and summary["package_sha256"] == expected_digest,
             "Wrapper did not exercise the expected cases and archive")
     require("WC001" in summary["scan_findings"]["red"] and "WC010" in summary["scan_findings"]["red"]

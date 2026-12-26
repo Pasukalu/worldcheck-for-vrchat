@@ -32,6 +32,7 @@ internal static class FakeEditor
         {
             if (args.Contains("-quit") || !args.Contains("-wcAcceptanceGateFixture") ||
                 !File.Exists(Path.Combine(project, "Assets", "WorldCheckGreen.unity")) ||
+                !File.Exists(Path.Combine(project, "worldcheck-ready.json")) ||
                 Arg(args, "-testPlatform") != "EditMode" ||
                 Arg(args, "-assemblyNames") != "Pasukalu.WorldCheck.Editor.Tests")
                 throw new InvalidOperationException("Incorrect Unity Test Framework invocation");
@@ -67,6 +68,11 @@ internal static class FakeEditor
                 File.WriteAllText(Path.Combine(project, "worldcheck-environment.json"),
                     JsonSerializer.Serialize(new { unity = "2022.3.22f1", worlds = "3.10.7",
                         baseSdk = "3.10.7", package = version }));
+                return 0;
+            case "WorldCheckAcceptance.Ready":
+                File.WriteAllText(Path.Combine(project, "worldcheck-ready.json"),
+                    JsonSerializer.Serialize(new { waitingForImport = false,
+                        pipelineClass = "SimulatedSceneTemplatePipeline", syntheticSave = true }));
                 return 0;
             case "WorldCheck.Editor.Batch.Run":
                 var sceneAsset = Arg(args, "-wcScene");

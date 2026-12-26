@@ -54,4 +54,74 @@ public static class WorldCheckAcceptance
         File.WriteAllText(Path.Combine(Directory.GetParent(Application.dataPath).FullName,
             "worldcheck-environment.json"), JsonUtility.ToJson(versions));
     }
+
+    [Serializable]
+    private sealed class Readiness
+    {
+        public string pipelineClass;
+        public bool waitingForImport, syntheticSave;
+    }
+
+    // Called in a fresh Editor process after the first import. Some Editor versions
+    // briefly resolve the SDK template's MonoScript before its class is available.
+    public static void Ready()
+    {
+        const string templatePath = "Packages/com.vrchat.worlds/Editor/VRCSDK/SDK3/VRCDefaultWorldScene.scenetemplate";
+        const string green = "Assets/WorldCheckGreen.unity", red = "Assets/WorldCheckRed.unity";
+        var project = Directory.GetParent(Application.dataPath).FullName;
+        var marker = Path.Combine(project, "worldcheck-ready.json");
+        if (!Application.isBatchMode || !File.Exists(Path.Combine(project, "worldcheck-environment.json")))
+            throw new InvalidOperationException("Ready requires the prepared disposable acceptance project.");
+        var template = AssetDatabase.LoadAssetAtPath<UnityEditor.SceneTemplate.SceneTemplateAsset>(templatePath);
+        if (template == null) throw new InvalidOperationException("Worlds SDK default scene template not found.");
+        Type pipeline;
+        using (var so = new SerializedObject(template))
+        {
+            var prop = so.FindProperty("templatePipeline");
+            var script = prop == null ? null : prop.objectReferenceValue as MonoScript;
+            if (script == null) throw new InvalidOperationException("Worlds template pipeline script reference unavailable.");
+            pipeline = script.GetClass();
+        }
+        if (pipeline == null)
+        {
+            Debug.LogWarning("WorldCheck readiness: SDK scene template MonoScript class is still importing.");
+            File.WriteAllText(marker, JsonUtility.ToJson(new Readiness { waitingForImport = true }));
+            return;
+        }
+        if (pipeline.IsAbstract || !typeof(UnityEditor.SceneTemplate.ISceneTemplatePipeline).IsAssignableFrom(pipeline))
+            throw new InvalidOperationException("Worlds template pipeline is not a concrete scene-template pipeline.");
+
+        // Probe a normal SaveScene on a copy of our own synthetic Red asset. Capture
+        // errors only as evidence; never turn off logging or modify the SDK template.
+        for (int n = 0; n < SceneManager.sceneCount; ++n)
+            if (SceneManager.GetSceneAt(n).isDirty)
+                throw new InvalidOperationException("Ready will not close an edited scene.");
+        string leaf = "__WorldCheckQa_" + Guid.NewGuid().ToString("N");
+        string folder = "Assets/" + leaf, probePath = folder + "/Ready.unity";
+        string error = null;
+        Application.LogCallback onLog = (message, stack, kind) =>
+        {
+            if (kind == LogType.Error || kind == LogType.Exception || kind == LogType.Assert)
+                error = error ?? message;
+        };
+        Application.logMessageReceived += onLog;
+        try
+        {
+            if (AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", leaf)) != folder ||
+                !AssetDatabase.CopyAsset(red, probePath))
+                throw new InvalidOperationException("Could not create the synthetic save probe.");
+            var probe = EditorSceneManager.OpenScene(probePath, OpenSceneMode.Single);
+            EditorSceneManager.MarkSceneDirty(probe);
+            if (!EditorSceneManager.SaveScene(probe, probePath) || probe.isDirty)
+                throw new InvalidOperationException("Synthetic readiness save did not complete.");
+            var saved = EditorSceneManager.OpenScene(green, OpenSceneMode.Single);
+            if (saved.isDirty || saved.path != green || !AssetDatabase.DeleteAsset(folder))
+                throw new InvalidOperationException("Could not restore the clean synthetic scene.");
+        }
+        finally { Application.logMessageReceived -= onLog; }
+        if (error != null) throw new InvalidOperationException("Synthetic readiness save logged an error: " + error);
+        File.WriteAllText(marker, JsonUtility.ToJson(new Readiness {
+            pipelineClass = pipeline.FullName, waitingForImport = false, syntheticSave = true
+        }));
+    }
 }

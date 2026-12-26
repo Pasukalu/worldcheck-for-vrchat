@@ -256,6 +256,23 @@ def run(args):
     for scene in ("WorldCheckRed", "WorldCheckGreen"):
         check((project / "Assets" / (scene + ".unity")).is_file(),
               "Preparation did not save the synthetic " + scene + " scene")
+    # A separate Editor restart verifies that imported SDK scene-template metadata
+    # is usable before tests create assets. Retry only this exact transient once.
+    ready_marker = project / "worldcheck-ready.json"
+    ready_cmd = ["-executeMethod", "WorldCheckAcceptance.Ready", "-quit"]
+    execute("ready", ready_cmd)
+    readiness = read_json(ready_marker)
+    readiness_attempts = 1
+    if (readiness.get("waitingForImport") is True and readiness.get("syntheticSave") is False
+            and not readiness.get("pipelineClass")):
+        write_json(out / "ready-first.json", readiness)
+        ready_marker.unlink()
+        execute("ready-retry", ready_cmd)
+        readiness = read_json(ready_marker)
+        readiness_attempts = 2
+    check(readiness.get("waitingForImport") is False and readiness.get("syntheticSave") is True
+          and isinstance(readiness.get("pipelineClass"), str) and bool(readiness["pipelineClass"]),
+          "SDK scene-template readiness failed; check ready logs, no tests were started")
     xml = out / "editmode.xml"
     execute("editmode", ["-runTests", "-testPlatform", "EditMode", "-assemblyNames", ASSEMBLY,
                           "-testResults", xml, GATE_FIXTURE_FLAG])
@@ -275,7 +292,8 @@ def run(args):
     check("WorldCheck could not complete:" in bad_log and not (out / "invalid-reports").exists(),
           "Invalid-input case did not reach the expected no-report error path")
     digest = hashlib.sha256(package.read_bytes()).hexdigest()
-    summary = dict(environment=identity, package_sha256=digest, editmode_passed=count,
+    summary = dict(environment=identity, readiness=readiness, readiness_attempts=readiness_attempts,
+                   package_sha256=digest, editmode_passed=count,
                    scan_findings=scans, invalid_input_exit=2, inspector_gui="manual, not run")
     write_json(out / "summary.json", summary)
     print(f"PASS: {count} EditMode cases; red/green/invalid batch controls. See {out / 'summary.json'}")

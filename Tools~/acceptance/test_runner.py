@@ -73,6 +73,9 @@ class RunnerTests(unittest.TestCase):
         self.omit_named = self.bad_html = None
         self.omit_case = self.skip = self.same_red = self.bad_version = self.early_exit = False
         self.bad_report_version = self.missing_green = False
+        self.readiness_pending = 0
+        self.readiness_failed = self.readiness_missing = False
+        self.ready_calls = 0
         self.calls = []
 
     def cli(self):
@@ -91,6 +94,7 @@ class RunnerTests(unittest.TestCase):
             self.assertNotIn("-quit", cmd)
             self.assertIn(run.GATE_FIXTURE_FLAG, cmd)
             self.assertTrue((project / "Assets/WorldCheckGreen.unity").is_file())
+            self.assertTrue(run.read_json(project / "worldcheck-ready.json")["syntheticSave"])
             self.assertEqual(value("-assemblyNames"), run.ASSEMBLY)
             self.assertEqual(value("-testPlatform"), "EditMode")
             root = ET.Element("test-run", result="Passed")
@@ -116,6 +120,16 @@ class RunnerTests(unittest.TestCase):
                 unity="wrong" if self.bad_version else "2022.3.22f1", worlds="3.10.7",
                 baseSdk="3.10.7", package="0.1.0"))
             return subprocess.CompletedProcess(cmd, 0)
+        if method == "WorldCheckAcceptance.Ready":
+            self.ready_calls += 1
+            self.assertIn("-quit", cmd)
+            if not self.readiness_missing:
+                waiting = self.ready_calls <= self.readiness_pending
+                run.write_json(project / "worldcheck-ready.json", dict(
+                    waitingForImport=waiting,
+                    pipelineClass="" if waiting else "DefaultSceneTemplatePipeline",
+                    syntheticSave=not (waiting or self.readiness_failed)))
+            return subprocess.CompletedProcess(cmd, 0)
         self.assertEqual(method, "WorldCheck.Editor.Batch.Run")
         scene = Path(value("-wcScene")).stem
         if scene == "DoesNotExist":
@@ -134,8 +148,35 @@ class RunnerTests(unittest.TestCase):
     def test_complete_cli_and_no_template_mutation(self):
         self.assertEqual(self.cli(), 0)
         self.assertEqual(run.read_json(self.out / "summary.json")["editmode_passed"], 22)
-        self.assertEqual(len(self.calls), 5)
+        self.assertEqual(len(self.calls), 6)
+        self.assertEqual(run.read_json(self.out / "summary.json")["readiness_attempts"], 1)
         self.assertEqual(run.read_json(self.pkgdir / "manifest.json"), {"dependencies": {}})
+
+    def test_only_pending_import_restarts_ready_once(self):
+        self.readiness_pending = 1
+        self.assertEqual(self.cli(), 0)
+        self.assertEqual(self.ready_calls, 2)
+        self.assertTrue(run.read_json(self.out / "ready-first.json")["waitingForImport"])
+        self.assertEqual(run.read_json(self.out / "summary.json")["readiness_attempts"], 2)
+
+    def test_persistent_unready_pipeline_refuses_tests(self):
+        self.readiness_pending = 2
+        self.assertEqual(self.cli(), 1)
+        self.assertEqual(self.ready_calls, 2)
+        self.assertFalse(any("-runTests" in cmd for cmd in self.calls))
+        self.assertFalse((self.out / "summary.json").exists())
+
+    def test_save_failure_is_not_retried(self):
+        self.readiness_failed = True
+        self.assertEqual(self.cli(), 1)
+        self.assertEqual(self.ready_calls, 1)
+        self.assertFalse(any("-runTests" in cmd for cmd in self.calls))
+
+    def test_missing_readiness_marker_is_not_retried(self):
+        self.readiness_missing = True
+        self.assertEqual(self.cli(), 1)
+        self.assertEqual(self.ready_calls, 1)
+        self.assertFalse(any("-runTests" in cmd for cmd in self.calls))
 
     def test_absent_case_rejected(self):
         self.omit_case = True
