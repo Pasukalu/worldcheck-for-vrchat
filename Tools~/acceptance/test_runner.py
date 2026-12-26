@@ -3,6 +3,7 @@ import contextlib
 from html import escape
 import io
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from unittest import mock
 from xml.etree import ElementTree as ET
 
 import run
+import start
 
 
 
@@ -257,6 +259,108 @@ class RunnerTests(unittest.TestCase):
         run.write_json(self.pkgdir / "manifest.json", {"dependencies": {"x": "file:../../do-not-open"}})
         self.assertEqual(self.cli(), 1)
         self.assertEqual(self.calls, [])
+
+
+    def test_windows_copy_path_error_keeps_diagnostics_and_stops(self):
+        failure = shutil.Error([("SDK source", "deep SDK target", "[WinError 3] path not found")])
+        stderr = io.StringIO()
+        with mock.patch.object(run, "safe_clone", side_effect=failure), \
+                mock.patch.object(sys, "platform", "win32"), \
+                mock.patch.object(sys, "argv", self.args), \
+                mock.patch.object(subprocess, "run") as editor, contextlib.redirect_stderr(stderr):
+            self.assertEqual(run.main(), 1)
+        editor.assert_not_called()
+        text = stderr.getvalue()
+        self.assertIn("[WinError 3] path not found", text)
+        self.assertIn("deep SDK target", text)
+        self.assertIn("--work-root", text)
+        self.assertIn("--output", text)
+        self.assertFalse((self.out / "summary.json").exists())
+
+    def test_path_hint_is_windows_specific_not_all_io_errors(self):
+        direct = OSError("path too long")
+        direct.winerror = 206
+        self.assertIn("--work-root", run.failure_message(direct, windows=True))
+        self.assertEqual(str(direct), run.failure_message(direct, windows=False))
+        unrelated = OSError("[WinError 32] file in use")
+        self.assertEqual(str(unrelated), run.failure_message(unrelated, windows=True))
+
+
+class WorkRootTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.repo = self.root / "source"
+        self.template = self.root / "blank template"
+        self.parent = self.root / "short root"
+        for path in (self.repo, self.parent, self.template / "Packages"):
+            path.mkdir(parents=True)
+        (self.template / "Packages" / "manifest.json").write_text('{"dependencies": {}}', encoding="utf-8")
+
+    def test_explicit_root_is_short_unique_and_does_not_reuse_evidence(self):
+        first = start.make_workdir(self.parent, self.repo, self.template)
+        (first / "evidence").write_text("previous result", encoding="utf-8")
+        second = start.make_workdir(self.parent, self.repo, self.template)
+        self.assertEqual(first.parent, self.parent)
+        self.assertEqual(second.parent, self.parent)
+        self.assertTrue(first.name.startswith("wcqa-"))
+        self.assertTrue(second.name.startswith("wcqa-"))
+        self.assertNotEqual(first, second)
+        self.assertEqual((first / "evidence").read_text(encoding="utf-8"), "previous result")
+        self.assertEqual(list(second.iterdir()), [])
+
+    def test_default_temp_root_preserves_existing_prefix(self):
+        with mock.patch.object(tempfile, "gettempdir", return_value=str(self.parent)):
+            work = start.make_workdir(None, self.repo, self.template)
+        self.assertEqual(work.parent, self.parent)
+        self.assertTrue(work.name.startswith("worldcheck-acceptance-"))
+
+    def test_reject_inside_source_roots_missing_directory_and_regular_file(self):
+        child = self.template / "Packages"
+        file = self.parent / "not-a-directory"
+        file.write_text("untouched", encoding="utf-8")
+        for parent in (self.repo, self.template, child, self.parent / "missing", file):
+            with self.subTest(parent=parent), self.assertRaises(ValueError):
+                start.make_workdir(parent, self.repo, self.template)
+        self.assertEqual(list(self.repo.iterdir()), [])
+        self.assertEqual(list(child.iterdir()), [child / "manifest.json"])
+        self.assertFalse((self.parent / "missing").exists())
+        self.assertEqual(file.read_text(encoding="utf-8"), "untouched")
+
+    def test_common_parent_is_allowed(self):
+        # A writable drive root may also contain the original repo/template,
+        # but a fresh sibling work directory must not touch either.
+        work = start.make_workdir(self.root, self.repo, self.template)
+        self.assertEqual(work.parent, self.root)
+        self.assertNotIn(work, (self.repo, self.template))
+
+    def test_cli_forwards_short_workspace_to_pack_and_run(self):
+        argv = [str(start.__file__), "--unity", sys.executable, "--template", str(self.template),
+                "--work-root", str(self.parent)]
+        with mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(subprocess, "run",
+                                  side_effect=lambda command: subprocess.CompletedProcess(command, 0)) as invoke, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(start.main(), 0)
+        self.assertEqual(invoke.call_count, 2)
+        commands = [call.args[0] for call in invoke.call_args_list]
+        pack, acceptance = commands
+        work = Path(pack[-1]).parent
+        self.assertEqual(work.parent, self.parent)
+        self.assertTrue(work.name.startswith("wcqa-"))
+        self.assertEqual(Path(acceptance[acceptance.index("--output") + 1]), work / "run")
+        self.assertEqual(Path(acceptance[acceptance.index("--package") + 1]).parent, work / "packages")
+
+    def test_cli_rejects_missing_root_before_launch(self):
+        missing = self.parent / "missing"
+        argv = [str(start.__file__), "--unity", sys.executable, "--template", str(self.template),
+                "--work-root", str(missing)]
+        with mock.patch.object(sys, "argv", argv), mock.patch.object(subprocess, "run") as invoke, \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(start.main(), 1)
+        invoke.assert_not_called()
+        self.assertFalse(missing.exists())
 
 
 if __name__ == "__main__":

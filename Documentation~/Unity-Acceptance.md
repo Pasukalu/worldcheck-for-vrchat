@@ -14,11 +14,15 @@ From the checkout root, first produce the package in a new folder **outside** th
 
 **Windows quick start / 推荐（PowerShell，无需更改脚本执行策略）**
 
-从仓库根目录运行下面一条命令，将模板和编辑器路径改为你的实际路径。它会在系统临时目录打包并运行整套验收；终端第一行给出独立结果目录。下面是中国版兼容性检查，使用国际版时删掉最后的版本覆盖。
+从仓库根目录运行下面一条命令，将模板和编辑器路径改为你的实际路径。默认仍在系统临时目录运行；若 SDK 包含很深的目录，建议直接指定短路径的现有可写目录；终端第一行给出独立结果目录。下面是中国版兼容性检查，使用国际版时删掉 --editor-version 2022.3.22f1c1；将 --work-root 改为实际存在且可写的短目录，或者省略以保留默认行为。
 
 ~~~powershell
-py -3 'Tools~/acceptance/start.py' --template 'D:\VCC\BlankWorld' --unity 'D:\UnityChina\Editor\Unity.exe' --editor-version 2022.3.22f1c1
+py -3 'Tools~/acceptance/start.py' --template 'D:\VCC\BlankWorld' --unity 'D:\UnityChina\Editor\Unity.exe' --editor-version 2022.3.22f1c1 --work-root 'D:\'
 ~~~
+
+**Windows 深路径恢复 / deep SDK paths**
+
+When copying the official Worlds SDK (for example, deeply nested ClientSim assets), Windows may report WinError 3 (path not found) or 206 (name too long), even if the source files exist. First check the source path; if the destination is too long, choose a writable, already-existing short folder or drive root such as `D:\` with **--work-root**. The launcher creates a new short-named wcqa-* directory under it and leaves every previous run untouched. If the source itself is too deep, create a fresh blank Worlds template at a shorter path. This recovery only shortens the staged project and evidence paths; it does not change Windows' long-path policy, TEMP environment, SDK files, or Unity's own cache locations. For failures after the copy stage, inspect the Unity step log. When calling run.py directly, choose a fresh short output path instead.
 
 **Windows / PowerShell (explicit output paths)**
 
