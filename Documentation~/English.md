@@ -16,7 +16,7 @@ For developers: [prepare a local VCC preview](Distribution.md) (not a published 
 
 ## A three-minute first scan (after installation)
 
-1. In Edit mode choose **Tools → WorldCheck → Open unsaved demo scene**. This explicitly creates an additive scene, makes it active and opens the inspector; your other scenes stay open. Select **PC / PCVR**, leave the optional build gate off, and click **Scan active scene**.
+1. Save any existing untitled scenes yourself, or close them manually if disposable. Exit Prefab Mode. In Edit mode choose **Tools → WorldCheck → Open unsaved demo scene**. This explicitly creates an additive scene, makes it active and opens the inspector; your other scenes stay open. Select **PC / PCVR**, leave the optional build gate off, and click **Scan active scene**.
 2. Filter for **WC010** and click **定位** (locate). The selected Hierarchy object should be **Demo_EmptyMesh**, a renderer with no mesh. Delete just this placeholder **in the demo** and scan again. **WC010 should disappear**. Clear the filter: **WC001 should remain**, because the demo has no World Descriptor. This is an intentional teaching scene, not a passing world.
 3. Use the **Export full report / HTML + JSON** button to choose a local folder. Open the new `WorldCheck-…/report.html`. Discard **only the demo scene** without saving. Switch to your own scene, open **Tools → WorldCheck → World Inspector**, confirm the active scene and rescan. Use PC for a PC world streamed to a headset; use Android for standalone Android. The profile changes budgets, not build targets or import settings. Rescan after scene or budget changes; filtering and paging never remove entries from the exported full report.
 

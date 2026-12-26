@@ -308,15 +308,94 @@ namespace WorldCheck.Editor
         [MenuItem("Tools/WorldCheck/Open unsaved demo scene")]
         public static void Open()
         {
-            if(EditorApplication.isPlayingOrWillChangePlaymode)return;
-            // Explicit action only. New additive, unsaved scene; no changes to existing scenes/assets.
-            var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Additive);SceneManager.SetActiveScene(scene);
-            var stage=GameObject.CreatePrimitive(PrimitiveType.Cube);stage.name="Demo_Floor";stage.transform.localScale=new Vector3(8,.2f,8);
-            var go=new GameObject("Demo_EmptyMesh");go.AddComponent<MeshFilter>();go.AddComponent<MeshRenderer>();
-            var light=new GameObject("Demo_Light").AddComponent<Light>();light.type=LightType.Point;light.shadows=LightShadows.Soft;
+            if(!TryCreate(out _,out var error)) {
+                EditorUtility.DisplayDialog("WorldCheck demo",error,"OK");
+                return;
+            }
             Debug.Log("WorldCheck demo: scan the new unsaved scene. Expected WC001 and WC010. Close the demo scene without saving to discard.");
             WorldWindow.Open();
         }
+
+        // No modal UI here: the isolated EditMode fixture can exercise the real entry
+        // without opening a blocking dialog or persisting anything to the project.
+        internal static bool TryCreate(out Scene demo,out string error)
+        {
+            demo=default;
+            error=null;
+            if(EditorApplication.isPlayingOrWillChangePlaymode || PrefabStageUtility.GetCurrentPrefabStage()!=null) {
+                error="请退出播放或 Prefab 编辑模式后再打开演示。 / Exit Play or Prefab Mode first.";
+                return false;
+            }
+            var previous=SceneManager.GetActiveScene();
+            if(!previous.IsValid() || !previous.isLoaded || EditorSceneManager.IsPreviewScene(previous)) {
+                error="请先打开一个普通编辑场景。 / Open a regular authoring scene first.";
+                return false;
+            }
+            var existing=new HashSet<int>();
+            for(int i=0;i<SceneManager.sceneCount;i++) {
+                var scene=SceneManager.GetSceneAt(i);
+                existing.Add(scene.handle);
+                if(scene.isLoaded && string.IsNullOrEmpty(scene.path)) {
+                    error="Unity 不允许在现有未保存的新场景旁创建附加场景。请先手动保存该场景，或在弃用它时手动关闭，再打开演示。 / Save existing untitled scenes, or close them yourself if disposable, then retry.";
+                    return false;
+                }
+            }
+
+            Scene created=default;
+            bool ownsScene=false;
+            var objects=new List<GameObject>();
+            try {
+                created=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Additive);
+                ownsScene=created.IsValid() && !existing.Contains(created.handle) && string.IsNullOrEmpty(created.path);
+                if(!ownsScene || !created.isLoaded || created.rootCount!=0 ||
+                   !SceneManager.SetActiveScene(created) || SceneManager.GetActiveScene()!=created)
+                    throw new InvalidOperationException("Unity did not activate a new empty demo scene.");
+
+                // Every new root is recorded before adding components. Never use the user's
+                // previous hierarchy if a callback has switched the active scene.
+                RequireDemoContext(created);
+                var floor=GameObject.CreatePrimitive(PrimitiveType.Cube);objects.Add(floor);
+                if(floor.scene!=created)throw new InvalidOperationException("Demo floor was created outside the demo scene.");
+                floor.name="Demo_Floor";floor.transform.localScale=new Vector3(8,.2f,8);
+                RequireDemoContext(created);
+                var mesh=new GameObject("Demo_EmptyMesh");objects.Add(mesh);
+                if(mesh.scene!=created)throw new InvalidOperationException("Demo renderer was created outside the demo scene.");
+                mesh.AddComponent<MeshFilter>();mesh.AddComponent<MeshRenderer>();
+                RequireDemoContext(created);
+                var lamp=new GameObject("Demo_Light");objects.Add(lamp);
+                if(lamp.scene!=created)throw new InvalidOperationException("Demo light was created outside the demo scene.");
+                var light=lamp.AddComponent<Light>();light.type=LightType.Point;light.shadows=LightShadows.Soft;
+                RequireDemoContext(created);
+                demo=created;
+                return true;
+            } catch(Exception ex) {
+                error="无法打开演示 / Could not open demo: "+ex.Message;
+                // Only undo roots we created and only close our own still-unsaved, empty scene.
+                // An unexpected populated or saved scene belongs to the editor/user, not us.
+                try {
+                    for(int i=objects.Count-1;i>=0;i--)
+                        if(objects[i])UnityEngine.Object.DestroyImmediate(objects[i]);
+                    if(ownsScene && created.IsValid() && created.isLoaded) {
+                        if(SceneManager.GetActiveScene()==created && previous.IsValid() && previous.isLoaded)
+                            SceneManager.SetActiveScene(previous);
+                        if(string.IsNullOrEmpty(created.path) && created.rootCount==0) {
+                            if(!EditorSceneManager.CloseScene(created,true))
+                                error+=" 请手动检查新建的空场景。 / Inspect the new empty scene manually.";
+                        } else error+=" 请手动检查已创建的场景。 / Inspect the new scene manually.";
+                    }
+                } catch(Exception cleanup) {
+                    error+=" 清理失败 / Cleanup incomplete: "+cleanup.Message;
+                }
+                return false;
+            }
+        }
+
+        static void RequireDemoContext(Scene scene)
+        {
+            if(!scene.IsValid() || !scene.isLoaded || !string.IsNullOrEmpty(scene.path) ||
+               SceneManager.GetActiveScene()!=scene || EditorApplication.isPlayingOrWillChangePlaymode ||
+               PrefabStageUtility.GetCurrentPrefabStage()!=null)
+                throw new InvalidOperationException("The demo scene is no longer the active unsaved authoring scene.");
+        }
     }
 }
-

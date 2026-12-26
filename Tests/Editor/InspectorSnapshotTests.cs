@@ -1,3 +1,4 @@
+using System.Linq;
 using NUnit.Framework;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -8,6 +9,45 @@ namespace WorldCheck.Verification
 {
     public class InspectorSnapshotTests
     {
+        [Test]
+        public void DemoEntryOpensOnlyItsOwnUnsavedSceneAndRejectsSecondDemo()
+        {
+            FixtureScenes.PrepareAdditiveStage();
+            var original=SceneManager.GetActiveScene();
+            int sceneCount=SceneManager.sceneCount;
+            var originalRoots=original.GetRootGameObjects().Select(x=>x.GetInstanceID()).ToArray();
+            Scene demo=default, rejected=default;
+            try {
+                Assert.IsTrue(Demo.TryCreate(out demo,out var error),error);
+                Assert.IsTrue(demo.IsValid() && demo.isLoaded && string.IsNullOrEmpty(demo.path));
+                Assert.AreEqual(demo,SceneManager.GetActiveScene());
+                Assert.AreEqual(sceneCount+1,SceneManager.sceneCount);
+                CollectionAssert.AreEquivalent(originalRoots,original.GetRootGameObjects().Select(x=>x.GetInstanceID()).ToArray());
+                CollectionAssert.AreEquivalent(new[]{"Demo_Floor","Demo_EmptyMesh","Demo_Light"},
+                    demo.GetRootGameObjects().Select(x=>x.name).ToArray());
+                var report=WorldScanner.Scan(demo,new ScanSettings());
+                Assert.IsTrue(report.findings.Any(f=>f.id=="WC001"));
+                Assert.IsTrue(report.findings.Any(f=>f.id=="WC010"));
+
+                Assert.IsFalse(Demo.TryCreate(out rejected,out error));
+                Assert.IsFalse(rejected.IsValid());
+                StringAssert.Contains("untitled",error);
+                Assert.AreEqual(sceneCount+1,SceneManager.sceneCount);
+                Assert.AreEqual(demo,SceneManager.GetActiveScene());
+                Assert.AreEqual(3,demo.rootCount);
+                CollectionAssert.AreEquivalent(originalRoots,original.GetRootGameObjects().Select(x=>x.GetInstanceID()).ToArray());
+            } finally {
+                if(original.IsValid() && original.isLoaded)SceneManager.SetActiveScene(original);
+                if(rejected.IsValid() && rejected.isLoaded && rejected!=original && rejected!=demo && string.IsNullOrEmpty(rejected.path))
+                    EditorSceneManager.CloseScene(rejected,true);
+                if(demo.IsValid() && demo.isLoaded && demo!=original && string.IsNullOrEmpty(demo.path))
+                    EditorSceneManager.CloseScene(demo,true);
+            }
+            Assert.AreEqual(sceneCount,SceneManager.sceneCount);
+            Assert.AreEqual(original,SceneManager.GetActiveScene());
+            CollectionAssert.AreEquivalent(originalRoots,original.GetRootGameObjects().Select(x=>x.GetInstanceID()).ToArray());
+        }
+
         [Test]
         public void FiltersDoNotChangeTheFullReportOrItsCounts()
         {

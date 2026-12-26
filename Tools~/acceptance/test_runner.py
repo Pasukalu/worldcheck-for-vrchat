@@ -151,7 +151,7 @@ class RunnerTests(unittest.TestCase):
 
     def test_complete_cli_and_no_template_mutation(self):
         self.assertEqual(self.cli(), 0)
-        self.assertEqual(run.read_json(self.out / "summary.json")["editmode_passed"], 22)
+        self.assertEqual(run.read_json(self.out / "summary.json")["editmode_passed"], 23)
         self.assertEqual(len(self.calls), 6)
         self.assertEqual(run.read_json(self.out / "summary.json")["readiness_attempts"], 1)
         self.assertEqual(run.read_json(self.pkgdir / "manifest.json"), {"dependencies": {}})
