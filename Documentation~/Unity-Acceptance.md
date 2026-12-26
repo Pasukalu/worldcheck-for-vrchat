@@ -1,0 +1,53 @@
+# Real Unity acceptance / Unity 实机验收
+
+Use this procedure **before claiming Unity compatibility**. It exercises the delivered UPM tarball in a disposable copy of a stock Worlds template. A pure-C# run, the runner's own tests, a successful import, or a zero Unity exit code alone is not an acceptance result.
+
+## One-time prerequisites
+
+- A legitimately installed and activated Unity Editor. The reference is [VRChat’s supported editor, 2022.3.22f1](https://creators.vrchat.com/sdk/upgrade/current-unity-version/), with [Worlds and Base SDK 3.10.7](https://creators.vrchat.com/releases/release-3-10-7/). China **2022.3.22f1c1** is a separate compatibility observation, **not** an official-version pass. Set the exact actual version on the command line and label results separately.
+- Create a **new, blank Worlds project** in Creator Companion, not an avatar project or a copy of a world. In Manage Project, install the desired SDK version; open once to let packages resolve, then close it. [Official Worlds setup](https://creators.vrchat.com/worlds/creating-your-first-world/). On a platform without VCC, prepare a fresh template with the [official VPM CLI](https://vcc.docs.vrchat.com/vpm/cli/) or copy an unmodified, resolved blank template. The script expects the installed official packages in its Packages directory. Do not pass a personal map or a template containing credentials or custom third-party packages.
+- Python 3.8+ and a clean WorldCheck checkout. The host may need internet access for Unity Package Manager's ordinary dependencies, including Unity Test Framework 1.1.33 if no test framework is already set. No license or login credentials are accepted by the runner.
+
+## Run (outside your map)
+
+From the checkout root, first produce the package in a new folder **outside** the checkout. Use a fresh run directory each time; the runner refuses to reuse prior evidence. The generated package version is in package.json. Paths below are examples.
+
+**Windows / PowerShell**
+
+~~~powershell
+$work = Join-Path $env:TEMP ("worldcheck-" + [guid]::NewGuid())
+py -3 'Tools~/pack.py' "$work/packages"
+if ($LASTEXITCODE -ne 0) { throw "Packaging failed" }
+$tgz = (Get-ChildItem "$work/packages" -Filter '*.tgz' -File).FullName
+py -3 'Tools~/acceptance/run.py' --template 'D:\VCC\BlankWorld' --unity 'C:\Program Files\Unity\Hub\Editor\2022.3.22f1\Editor\Unity.exe' --package "$tgz" --output "$work/run"
+if ($LASTEXITCODE -ne 0) { throw "Not verified: inspect the newest run log" }
+~~~
+
+For a local China editor, substitute its Unity.exe path and append **--editor-version 2022.3.22f1c1**. Do not rename the executable or edit ProjectVersion.txt to disguise a difference.
+
+**macOS / Linux**
+
+~~~sh
+work="$(mktemp -d)" || exit 1
+python3 'Tools~/pack.py' "$work/packages" || exit 1
+# On Linux, use the path to Editor/Unity instead.
+unity='/Applications/Unity/Hub/Editor/2022.3.22f1/Unity.app/Contents/MacOS/Unity'
+python3 'Tools~/acceptance/run.py' --unity "$unity" --template '/path/to/BlankWorld' \
+  --package "$work/packages/"*.tgz --output "$work/run"
+~~~
+
+On all platforms, 0 means the complete automated sequence passed, 1 means not verified. Use --timeout SECONDS to change the per-invocation time limit (default 1800). Unity exit codes inside the runner are intentionally different. When Unity fails early, inspect the per-step log rather than changing expected results or adding -quit to -runTests.
+
+## What it actually does
+
+1. Copies only **Packages** and **ProjectSettings** from the specified blank template into a new project. Does not copy Assets, Library, UserSettings or existing scenes. Rejects linked package/settings paths and external file: dependencies in the template manifest. Installs the given tgz by local file dependency and adds com.pasukalu.worldcheck to testables in the **copy**. Does not modify the blank template. Unity/VPM packages stay local: do not upload or redistribute the run directory.
+2. Loads the real SDK and generates two tiny local-only scenes in the copy. Checks the **running** editor and resolved SDK/package versions, not just template metadata.
+3. Runs the full **Pasukalu.WorldCheck.Editor.Tests** assembly (no filter). Checks fresh NUnit XML for all 13 named baseline cases, any additional cases, no skips/failures and no other assembly's tests. See [Unity Test Framework command-line options](https://docs.unity3d.com/Packages/com.unity.test-framework@1.1/manual/reference-command-line.html).
+4. Executes the public **WorldCheck.Editor.Batch.Run** entry point on each scene. Missing descriptor and missing render mesh → exit 1, WC001 and WC010; a descriptor over solid ground with no broken renderer → exit 0, neither finding. Each run must write exactly one matching JSON + HTML report. A nonexistent scene must reach the package, exit 2 and create no report. These are scene-level red/green controls, not a runtime or GPU benchmark.
+5. Only after all checks pass, writes **summary.json**, with actual versions, package SHA-256, test count and rule IDs. editmode.xml is the NUnit evidence; prepare/editmode/red/green/invalid each have an independent log. Failure leaves evidence in place and no success summary. Review logs for private paths or machine details before sharing. No external service, build, upload or hardware test is invoked by this runner.
+
+## Manual inspector smoke (not part of the automatic PASS)
+
+Open only the generated project directory in the same editor. Open Assets/WorldCheckRed.unity → **Tools → WorldCheck → World Inspector** → scan; filter **WC010** and click the result's locate button. It should select **SyntheticEmptyRenderer**. Open WorldCheckGreen.unity, rescan, clear the filter and confirm WC001 and WC010 are both gone. Export to a fresh local folder; confirm HTML displays the correct scene. Record editor/SDK version and actual outcome separately. Do not publish a scene. This covers authoring interaction, **not** Render/ClientSim, headset, SDK Build & Test, or two-client networking.
+
+For changes to this runner, run the standard-library host regression suite: **python3 -B Tools~/acceptance/test_runner.py**. It uses a simulated launcher specifically to check rejection paths: it does not claim to run Unity.

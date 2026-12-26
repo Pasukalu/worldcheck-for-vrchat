@@ -1,0 +1,56 @@
+// Copied into Assets/Editor only in the disposable acceptance project.
+using System;
+using System.IO;
+using UnityEditor;
+using UnityEditor.PackageManager;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using VRC.SDK3.Components;
+
+public static class WorldCheckAcceptance
+{
+    [Serializable]
+    private sealed class Versions
+    {
+        public string unity, worlds, baseSdk, package;
+    }
+
+    private static string Version(string name)
+    {
+        var info = PackageInfo.FindForAssetPath("Packages/" + name + "/package.json");
+        if (info == null || info.name != name) throw new InvalidOperationException("Missing package: " + name);
+        return info.version;
+    }
+
+    private static void Save(Scene scene, string name)
+    {
+        if (!EditorSceneManager.SaveScene(scene, "Assets/WorldCheck" + name + ".unity"))
+            throw new InvalidOperationException("Could not save synthetic " + name + " scene");
+    }
+
+    public static void Create()
+    {
+        var red = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        var empty = new GameObject("SyntheticEmptyRenderer");
+        empty.AddComponent<MeshFilter>();
+        empty.AddComponent<MeshRenderer>();
+        Save(red, "Red");
+
+        var green = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        new GameObject("SyntheticDescriptor").AddComponent<VRCSceneDescriptor>();
+        var ground = new GameObject("SyntheticFloor");
+        ground.transform.position = new Vector3(0, -0.5f, 0);
+        ground.AddComponent<BoxCollider>().size = new Vector3(4, 0.5f, 4);
+        Save(green, "Green");
+
+        var versions = new Versions {
+            unity = Application.unityVersion,
+            worlds = Version("com.vrchat.worlds"),
+            baseSdk = Version("com.vrchat.base"),
+            package = Version("com.pasukalu.worldcheck")
+        };
+        File.WriteAllText(Path.Combine(Directory.GetParent(Application.dataPath).FullName,
+            "worldcheck-environment.json"), JsonUtility.ToJson(versions));
+    }
+}
