@@ -2,9 +2,12 @@ using System;
 using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+using VRC.SDKBase.Editor.BuildPipeline;
 using WorldCheck.Editor;
 
 namespace WorldCheck.Verification
@@ -75,6 +78,96 @@ namespace WorldCheck.Verification
         }
 
         private static bool Has(Report report, string id) => report.findings.Any(x => x.id == id);
+
+        [Serializable] public sealed class ManagedNode
+        {
+            public GameObject target;
+            [SerializeReference] public ManagedNode next;
+        }
+
+        public sealed class ManagedReferenceHost : ScriptableObject
+        {
+            [SerializeReference] public ManagedNode root;
+            [SerializeReference] public ManagedNode alias;
+            [SerializeReference] public ManagedNode spare;
+            public GameObject afterGraph;
+        }
+
+        [Test] public void VisibleFields_TraversesSharedAndCyclicManagedReferencesOncePerHost()
+        {
+            // Two managed objects are shared by multiple fields and form a cycle.
+            var host = ScriptableObject.CreateInstance<ManagedReferenceHost>();
+            try
+            {
+                var target = ObjectAt("Referenced object", Anchor);
+                var a = new ManagedNode { target = target };
+                var b = new ManagedNode { target = target, next = a };
+                a.next = b;
+                host.root = a;
+                host.alias = a;
+                host.spare = new ManagedNode { target = target };
+                host.afterGraph = target;
+
+                using (var so = new SerializedObject(host))
+                using (var prop = so.GetIterator())
+                {
+                    // Bound the assertion so an accidentally reintroduced traversal loop cannot
+                    // hang Unity's main thread and the entire Test Runner.
+                    var paths = WorldScanner.VisibleFields(prop).Take(64)
+                        .Select(p => p.propertyPath).ToArray();
+                    Assert.That(paths.Length, Is.LessThan(64), "cyclic references must terminate");
+                    Assert.That(paths.Count(p => p.EndsWith(".target", StringComparison.Ordinal)), Is.EqualTo(3),
+                        "one visit per distinct node, including the acyclic spare");
+                    CollectionAssert.Contains(paths, "afterGraph");
+                }
+
+                // A new traversal of the same host must not inherit IDs from the previous one.
+                using (var so = new SerializedObject(host))
+                using (var prop = so.GetIterator())
+                {
+                    var references = WorldScanner.VisibleFields(prop).Take(64)
+                        .Where(p => p.propertyType == SerializedPropertyType.ObjectReference &&
+                            p.objectReferenceValue == target).Select(p => p.propertyPath).ToArray();
+                    Assert.That(references.Length, Is.EqualTo(4));
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(host); }
+        }
+
+        [Test] public void ReportVersionMatchesTheInstalledWorldCheckPackage()
+        {
+            var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(WorldScanner).Assembly);
+            if (package == null || package.name != "com.pasukalu.worldcheck")
+                Assert.Ignore("This fixture requires WorldCheck to be imported as a UPM or VPM package.");
+            Assert.That(Scan().version, Is.EqualTo(package.version));
+        }
+
+        [Test] public void BuildGateRequiresAnUnambiguousLoadedAuthoringScene()
+        {
+            Assert.That(BuildGate.CanInspectScene(scene, 1, false), Is.True,
+                "a single valid authoring scene permits explicit opt-in gating");
+            Assert.That(BuildGate.CanInspectScene(scene, 1, true), Is.False, "Prefab Mode");
+            Assert.That(BuildGate.CanInspectScene(default(Scene), 1, false), Is.False);
+
+            // Leave all pre-existing user scenes alone; simulate single-scene eligibility above
+            // and use two real additive scenes for the uncertain target path.
+            var other = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            SceneManager.SetActiveScene(scene);
+            var preview = EditorSceneManager.NewPreviewScene();
+            try
+            {
+                Assert.That(SceneManager.loadedSceneCount, Is.GreaterThan(1));
+                Assert.That(BuildGate.CanInspectScene(SceneManager.GetActiveScene(),
+                    SceneManager.loadedSceneCount, false), Is.False);
+                Assert.That(BuildGate.CanInspectScene(preview, 1, false), Is.False,
+                    "a preview scene is never a world build target");
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(preview);
+                EditorSceneManager.CloseScene(other, true);
+            }
+        }
 
         [Test] public void ActiveDescriptorAndFloor_ClearMissingDescriptorAndSpawnWarnings()
         {
@@ -202,4 +295,91 @@ namespace WorldCheck.Verification
             Assert.That(Has(after, "WC011"), Is.False);
         }
     }
+    // Exercises the exact SDK callback without starting a build or contacting VRChat.
+    // The disposable test project's scene setup must be saved and clean before this test.
+    public class BuildGateTests
+    {
+        const string BlockMessage = "WorldCheck: check WC001/WC002 in Tools > WorldCheck > World Inspector. Disable the optional gate in the inspector to bypass.";
+        const string AmbiguousMessage = "WorldCheck skipped the optional build gate: no unambiguous single loaded authoring scene. Inspect the intended world scene before building.";
+
+        [Test] public void Callback_OnlyBlocksKnownSingleWorldErrorsWhenEnabled()
+        {
+            var type = AppDomain.CurrentDomain.GetAssemblies()
+                .Select(a => a.GetType("VRC.SDK3.Components.VRCSceneDescriptor", false))
+                .FirstOrDefault(t => t != null);
+            if (type == null) Assert.Ignore("This test needs the public Worlds SDK.");
+            var setup = EditorSceneManager.GetSceneManagerSetup();
+            if (setup.Length == 0 || setup.Any(s => string.IsNullOrEmpty(s.path)) ||
+                PrefabStageUtility.GetCurrentPrefabStage() != null || EditorApplication.isPlayingOrWillChangePlaymode)
+                Assert.Ignore("Use a saved, clean disposable Worlds test project in Main Stage.");
+            for (int i = 0; i < SceneManager.sceneCount; ++i)
+                if (SceneManager.GetSceneAt(i).isDirty)
+                    Assert.Ignore("Existing dirty scenes must not be closed by this fixture.");
+
+            // The gate settings are EditorPrefs scoped to this project. Restore both the
+            // exact prior values and absence of keys, even if an assertion fails.
+            string prefix = "WorldCheck.v1." + Hash128.Compute(Application.dataPath) + ".";
+            string gateKey = prefix + "gate", pcKey = prefix + "PC", androidKey = prefix + "Android";
+            bool hadGate = EditorPrefs.HasKey(gateKey), oldGate = EditorPrefs.GetBool(gateKey, false);
+            bool hadPc = EditorPrefs.HasKey(pcKey), hadAndroid = EditorPrefs.HasKey(androidKey);
+            string oldPc = EditorPrefs.GetString(pcKey, ""), oldAndroid = EditorPrefs.GetString(androidKey, "");
+            try
+            {
+                var world = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                Assert.That(SceneManager.loadedSceneCount, Is.EqualTo(1));
+                EditorPrefs.DeleteKey(pcKey);
+                EditorPrefs.DeleteKey(androidKey);
+                EditorPrefs.DeleteKey(gateKey);
+                var gate = new BuildGate();
+
+                Assert.That(gate.OnBuildRequested(VRCSDKRequestedBuildType.Scene), Is.True, "default gate is off");
+                Preferences.Gate = true;
+                Assert.That(gate.OnBuildRequested(VRCSDKRequestedBuildType.Avatar), Is.True,
+                    "even an opted-in world gate never blocks avatar requests");
+
+                LogAssert.Expect(LogType.Error, BlockMessage);
+                Assert.That(gate.OnBuildRequested(VRCSDKRequestedBuildType.Scene), Is.False,
+                    "enabled gate refuses a missing descriptor before the SDK validation");
+                Preferences.Gate = false;
+                Assert.That(gate.OnBuildRequested(VRCSDKRequestedBuildType.Scene), Is.True, "explicit opt-out");
+                Preferences.Gate = true;
+                new GameObject("Synthetic world descriptor").AddComponent(type);
+                Assert.That(gate.OnBuildRequested(VRCSDKRequestedBuildType.Scene), Is.True,
+                    "one active descriptor is not a blocker");
+
+                var duplicate = new GameObject("Duplicate synthetic descriptor");
+                duplicate.AddComponent(type);
+                LogAssert.Expect(LogType.Error, BlockMessage);
+                Assert.That(gate.OnBuildRequested(VRCSDKRequestedBuildType.Scene), Is.False,
+                    "enabled gate refuses multiple active descriptors");
+
+                // Optional preflight failures must leave the SDK's own build checks in control.
+                EditorPrefs.SetString(pcKey, "{\"supportDepth\":0}");
+                EditorPrefs.SetString(androidKey, "{\"supportDepth\":0}");
+                LogAssert.Expect(LogType.Warning,
+                    new System.Text.RegularExpressions.Regex("^WorldCheck scan incomplete \\(non-blocking\\):"));
+                Assert.That(gate.OnBuildRequested(VRCSDKRequestedBuildType.Scene), Is.True);
+                EditorPrefs.DeleteKey(pcKey);
+                EditorPrefs.DeleteKey(androidKey);
+                UnityEngine.Object.DestroyImmediate(duplicate);
+                Assert.That(gate.OnBuildRequested(VRCSDKRequestedBuildType.Scene), Is.True,
+                    "the valid single world is no longer blocked");
+
+                var other = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+                SceneManager.SetActiveScene(other);
+                Assert.That(world.isLoaded && SceneManager.loadedSceneCount == 2, Is.True);
+                LogAssert.Expect(LogType.Warning, AmbiguousMessage);
+                Assert.That(gate.OnBuildRequested(VRCSDKRequestedBuildType.Scene), Is.True,
+                    "wrong active additive scene is not sufficient evidence to block a world build");
+            }
+            finally
+            {
+                if (hadGate) EditorPrefs.SetBool(gateKey, oldGate); else EditorPrefs.DeleteKey(gateKey);
+                if (hadPc) EditorPrefs.SetString(pcKey, oldPc); else EditorPrefs.DeleteKey(pcKey);
+                if (hadAndroid) EditorPrefs.SetString(androidKey, oldAndroid); else EditorPrefs.DeleteKey(androidKey);
+                EditorSceneManager.RestoreSceneManagerSetup(setup);
+            }
+        }
+    }
+
 }
