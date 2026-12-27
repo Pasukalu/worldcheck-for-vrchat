@@ -1,6 +1,6 @@
 {
   "name": "com.pasukalu.worldcheck",
-  "version": "0.1.0",
+  "version": "0.2.0-preview.1",
   "displayName": "WorldCheck for VRChat",
   "description": "Local, read-only Unity editor preflight for VRChat worlds. Not affiliated with VRChat.",
   "unity": "2022.3",

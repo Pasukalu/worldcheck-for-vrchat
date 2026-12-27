@@ -21,9 +21,11 @@ class PreviewTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.out = Path(temp.name) / "preview"
 
-    def run_cli(self, action, out=None, url=BASE, ok=True, scripts=HERE, preview=1):
-        result = subprocess.run([sys.executable, str(scripts / "vpm.py"), action, str(out or self.out),
-                                 "--base-url", url, "--preview", str(preview)], capture_output=True, text=True)
+    def run_cli(self, action, out=None, url=BASE, ok=True, scripts=HERE, preview=None):
+        cmd = [sys.executable, str(scripts / "vpm.py"), action, str(out or self.out), "--base-url", url]
+        if preview is not None:
+            cmd.extend(("--preview", str(preview)))
+        result = subprocess.run(cmd, capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, ok, result.stderr + result.stdout)
 
     def checkout(self):
@@ -55,7 +57,8 @@ class PreviewTests(unittest.TestCase):
         index = json.loads((self.out / "index.json").read_bytes())
         name, data = next(iter(index["packages"].items()))
         version, record = next(iter(data["versions"].items()))
-        self.assertIn("-preview.", version)
+        source_version = json.loads((HERE.parent / "package.json").read_bytes())["version"]
+        self.assertEqual(version, source_version if "-preview." in source_version else source_version + "-preview.1")
         self.assertEqual(index["url"], BASE + "/index.json")
         archive = self.out / record["url"].rsplit("/", 1)[1]
         self.assertEqual(record["zipSHA256"], hashlib.sha256(archive.read_bytes()).hexdigest())
@@ -159,16 +162,38 @@ class PreviewTests(unittest.TestCase):
         base = "https://example.invalid/World%20Check/"
         self.run_cli("build", url=base)
         original = {p.name: p.read_bytes() for p in self.out.iterdir()}
+        source_record, = next(iter(json.loads(original["index.json"])["packages"].values()))["versions"]
+        source_num = int(source_record.rsplit(".", 1)[1])
         next_preview = self.out.parent / "next"
-        self.run_cli("build", out=next_preview, url=base, preview=2)
+        self.run_cli("build", out=next_preview, url=base, preview=source_num + 1)
         index = json.loads((next_preview/"index.json").read_bytes())
         record, = next(iter(index["packages"].values()))["versions"].values()
-        self.assertTrue(record["version"].endswith("-preview.2"))
+        self.assertTrue(record["version"].endswith(f"-preview.{source_num + 1}"))
         self.assertEqual(record["url"], base + f'com.pasukalu.worldcheck-{record["version"]}.zip')
-        self.run_cli("verify", out=next_preview, url=base, preview=2)
-        self.run_cli("verify", out=next_preview, url=base, preview=1, ok=False)
+        self.run_cli("verify", out=next_preview, url=base, preview=source_num + 1)
+        self.run_cli("verify", out=next_preview, url=base, preview=source_num, ok=False)
         self.run_cli("verify", url=base)
         self.assertEqual({p.name: p.read_bytes() for p in self.out.iterdir()}, original)
+
+    def test_explicit_preview_source_keeps_number_by_default(self):
+        checkout = self.checkout()
+        manifest = checkout / "package.json"
+        data = json.loads(manifest.read_bytes())
+        data["version"] = "0.2.0-preview.7"
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        subprocess.run(["git", "-C", str(checkout), "add", "package.json"], check=True)
+        scripts = checkout / "Tools~"
+        self.run_cli("build", scripts=scripts)
+        self.assertTrue((self.out / "com.pasukalu.worldcheck-0.2.0-preview.7.zip").is_file())
+        self.run_cli("verify", scripts=scripts)
+        self.run_cli("build", self.out.parent / "old", scripts=scripts, preview=6, ok=False)
+        self.run_cli("build", self.out.parent / "new", scripts=scripts, preview=8)
+        self.run_cli("verify", self.out.parent / "new", scripts=scripts, preview=8)
+        data["version"] = "0.1.0"
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        subprocess.run(["git", "-C", str(checkout), "add", "package.json"], check=True)
+        self.run_cli("build", self.out.parent / "legacy", scripts=scripts)
+        self.assertTrue((self.out.parent / "legacy" / "com.pasukalu.worldcheck-0.1.0-preview.1.zip").is_file())
 
     @unittest.skipUnless(os.name == "posix", "requires ordinary hard-link support")
     def test_manual_pack_replaces_artifact_without_modifying_hardlink_target(self):

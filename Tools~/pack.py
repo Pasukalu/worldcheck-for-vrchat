@@ -26,7 +26,7 @@ TOOLS = {"CoreFixture.cs", "pack.py", "report-smoke.py", "test-core.sh",
 def is_package_path(name):
     # This is a distributable Unity package, not a backup of a project.
     path = PurePosixPath(name.removesuffix(".meta"))
-    if path.as_posix() in ROOT_FILES or path.as_posix() in ("Editor", "Tests", "Tests/Editor"):
+    if path.as_posix() in ROOT_FILES or path.as_posix() == 'CHANGELOG.md' or path.as_posix() in ("Editor", "Tests", "Tests/Editor"):
         return True
     if path.parent == PurePosixPath("Documentation~"):
         return path.name in DOCS

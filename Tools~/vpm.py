@@ -36,16 +36,25 @@ def base_url(value):
     return base
 
 
+def preview_version(source_version, number):
+    match = re.fullmatch(r"((?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2})(?:-preview\.([1-9][0-9]*))?",
+                         source_version)
+    if not match:
+        raise ValueError("Expected a numeric WorldCheck version or a -preview.N source version.")
+    minimum = int(match.group(2) or 1)
+    number = minimum if number is None else number
+    if number < minimum:
+        raise ValueError("Preview number must be positive and not precede the source preview.")
+    return f"{match.group(1)}-preview.{number}"
+
+
 def prepare(base, number):
     base = base_url(base)
-    if number < 1:
-        raise ValueError("Preview number must be positive.")
     files = pack.package_files()
     manifest = pack.read_json(files["package.json"])
-    source_version = pack.package_version(manifest)
-    if manifest["name"] != PACKAGE_ID or not re.fullmatch(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}", source_version):
-        raise ValueError("Expected the WorldCheck package with a three-part numeric source version.")
-    version = f"{source_version}-preview.{number}"
+    if manifest["name"] != PACKAGE_ID:
+        raise ValueError("Expected the WorldCheck package.")
+    version = preview_version(pack.package_version(manifest), number)
     filename = f"{PACKAGE_ID}-{version}.zip"
     manifest.update(version=version, url=f"{base}/{filename}")
     if not manifest.get("author", {}).get("email") or not manifest.get("displayName"):
@@ -97,7 +106,8 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--base-url", required=True,
                         help="Directory that will serve index.json and the ZIP; nothing is published.")
-    parser.add_argument("--preview", type=int, default=1)
+    parser.add_argument("--preview", type=int,
+                        help="Preview number (default: source preview number, otherwise 1).")
     args = parser.parse_args()
     try:
         out = args.directory.resolve()

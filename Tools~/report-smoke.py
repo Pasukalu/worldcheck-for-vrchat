@@ -19,9 +19,11 @@ class Markup(HTMLParser):
         if self.in_pre:self.pre[-1]+=text
 root=pathlib.Path(sys.argv[1])
 dirs=sorted(x for x in root.iterdir() if x.is_dir())
+expected_version=parse_json((pathlib.Path(__file__).resolve().parents[1]/'package.json').read_text(encoding='utf-8'))['version']
 assert len(dirs)==2,"two distinct runs; existing report must remain"
 for p in dirs:
     r=parse_json((p/'report.json').read_text(encoding='utf-8'))
+    assert r['version']==expected_version, 'core fallback report version must match package.json'
     assert r['scene']=='Gift <World> & "光🌙"'
     assert r['schema']=='worldcheck/1' and [x['id'] for x in r['findings']]==['WC001','WC007']
     assert all('instanceId' not in x for x in r['findings'])

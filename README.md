@@ -1,6 +1,6 @@
 # WorldCheck for VRChat
 
-**给 VRChat 世界作者的发布前检查器** · 0.1.0 审阅版 · [English guide](Documentation~/English.md)
+**给 VRChat 世界作者的发布前检查器** · 0.2.0-preview.1 预发布候选版 · [English guide](Documentation~/English.md) · [更新记录](CHANGELOG.md)
 
 改了地图，想在戴上头显前找出漏配的对象？WorldCheck 只读扫描 Unity 的**当前活动场景**。你可以从一条警告跳回 Hierarchy，改完再扫，把前后两份报告留给合作者。它只在编辑器中运行；不需要账号，不上传地图，也不会自动修复场景。
 
@@ -9,8 +9,8 @@
 ## 安装到已有的 Worlds 项目
 
 - 从一个能编译的 **VRChat Worlds** 项目开始；第一次做地图，先用 [Creator Companion](https://vcc.docs.vrchat.com/) 配置项目。此版面向 Unity 2022.3 和 Worlds SDK 3.x；Unity 补丁版本以 [VRChat 官方说明](https://creators.vrchat.com/sdk/upgrade/current-unity-version/) 为准。
-- 在本仓库点 **Code → Download ZIP**，解压到**项目外**的固定目录。在 Unity 打开 **Window → Package Manager → + → Add package from disk**，选解压目录中与 `Editor/` 同级的 `package.json`，等待编译。保留该目录：[Unity 会从这个位置加载包](https://docs.unity3d.com/2022.3/Documentation/Manual/upm-ui-local.html)。
-- 开发者可以在本机生成并核验 [VCC 预览安装包](Documentation~/Distribution.md)（未发布在线仓库）。真正的 Unity 兼容性还需完成 [独立验收](Documentation~/Unity-Acceptance.md)。
+- 在本仓库选择 `release/0.2.0-preview.1` 候选分支，再点 **Code → Download ZIP**，解压到**项目外**的固定目录。在 Unity 打开 **Window → Package Manager → + → Add package from disk**，选解压目录中与 `Editor/` 同级的 `package.json`，等待编译。保留该目录：[Unity 会从这个位置加载包](https://docs.unity3d.com/2022.3/Documentation/Manual/upm-ui-local.html)。
+- 开发者可以在本机生成并核验 [VCC 预览安装包](Documentation~/Distribution.md)（未发布在线仓库）。候选包本身仍需完成 [独立验收](Documentation~/Unity-Acceptance.md)。
 - 已经有用本仓库脚本打包的 `.tgz`？可改用 **Add package from tarball**，不必再装源码。不要同时装两份。第一次建议用空白或可丢弃的 Worlds 项目。
 
 ## 三分钟：看到问题，定位对象，再看它消失
@@ -64,10 +64,10 @@ PC ↔ PICO 串流地图先看 PC 档：在 VRChat SDK 本地 Build & Test 检�
 
 ## 开源与后续开发 / Open source
 
-MIT 许可适用于本仓库原创工具源码和文档；不包含 VRChat SDK、Unity 或任何第三方世界素材。此工具为 AI 辅助开发并经独立验收。已有硬化基线 `efffdd4` 在中国版 Unity 2022.3.22f1c1 与 Worlds/Base SDK 3.10.7 通过 22 项 EditMode 及批处理验收；当前新增演示和界面改进的 25 项用例尚需重新真机验收。实际 SDK 构建/客户端、界面交互与头显仍未验证。Codex 或其他贡献者请先阅读 [AGENTS.md](AGENTS.md) 和 [验收说明](Documentation~/Verification.md)。
+MIT 许可适用于本仓库原创工具源码和文档；不包含 VRChat SDK、Unity 或任何第三方世界素材。此工具为 AI 辅助开发并经独立验收。硬化基线 `efffdd4`（0.1.0）在中国版 Unity 2022.3.22f1c1 与 Worlds/Base SDK 3.10.7 完成独立冷验收，22 项 EditMode 通过；后续主线快照 `2c95b45`（同为 0.1.0）完成增量重新编译验收，25 项 EditMode 全通过、批处理红/绿/无效输入及双格式报告通过。**这些结果属于精确 0.1.0 包，不是对本 0.2.0-preview.1 新包的 Unity 实测。** 本候选仅准备版本、文档和打包兼容性，尚未发布；国际版 Unity、实际 SDK 构建/客户端、界面交互与头显仍未验证。Codex 或其他贡献者请先阅读 [AGENTS.md](AGENTS.md) 和 [验收说明](Documentation~/Verification.md)。
 
 ```sh
-git clone https://github.com/Pasukalu/worldcheck-for-vrchat.git
+git clone --branch release/0.2.0-preview.1 https://github.com/Pasukalu/worldcheck-for-vrchat.git
 cd worldcheck-for-vrchat
 sh Tools~/test-core.sh
 python3 Tools~/pack.py /path/to/artifacts

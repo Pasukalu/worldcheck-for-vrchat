@@ -1,6 +1,6 @@
 # Test a local VCC preview
 
-This is **release preparation, not a published VCC repository or a verified Unity release**. The source package keeps its existing version. The VPM builder creates a separate SemVer prerelease (for example, `0.1.0-preview.1`) in the ZIP and listing only. A metadata check, SHA-256 match or successful CLI install does not replace a Unity Editor import, EditMode run or headset test.
+This is **release preparation, not a published VCC repository or a verified Unity release**. The candidate source package is already versioned `0.2.0-preview.1`. By default, its local VPM ZIP and index use that same preview number. A historical numeric source version (for example, `0.1.0`) still generates `0.1.0-preview.1`. The VPM ZIP adds its local download URL to the manifest, so it is distinct from the manual ZIP/TGZ. The source manifest is not rewritten. A metadata check, SHA-256 match or successful CLI install does not replace a Unity Editor import, EditMode run or headset test.
 
 ## Create a local listing
 
@@ -13,7 +13,7 @@ python3 Tools~/vpm.py verify ../worldcheck-preview --base-url http://127.0.0.1:8
 python3 -m http.server 8765 --bind 127.0.0.1 --directory ../worldcheck-preview
 ```
 
-The build directory must be empty (or not exist), outside the checkout. Only the index and a versioned ZIP belong in it. Leave the server running during installation; it listens only on this computer. The download URL inside the ZIP and the listing both use the provided base URL. To prepare files for a different host, **rebuild** with its HTTPS directory URL, not the URL of `index.json`. Use a direct directory URL without credentials, query, fragment, whitespace, invalid ports, dot segments or ambiguous separators. No step uploads anything or follows redirects. Offline verification does not validate what a remote host serves; before hosting, separately confirm the actual index and asset download URLs (including any redirect destinations) and compare the downloaded SHA-256. Use a new `--preview N` number for changes a tester should receive: never replace an installed version with different contents. This is deliberately a **single-version preview listing**, not a production multi-version feed.
+The build directory must be empty (or not exist), outside the checkout. Only the index and a versioned ZIP belong in it. Leave the server running during installation; it listens only on this computer. The download URL inside the ZIP and the listing both use the provided base URL. To prepare files for a different host, **rebuild** with its HTTPS directory URL, not the URL of `index.json`. Use a direct directory URL without credentials, query, fragment, whitespace, invalid ports, dot segments or ambiguous separators. No step uploads anything or follows redirects. Offline verification does not validate what a remote host serves; before hosting, separately confirm the actual index and asset download URLs (including any redirect destinations) and compare the downloaded SHA-256. Use a new `--preview N` number for changes a tester should receive (it cannot precede the source preview number): never replace an installed version with different contents. This is deliberately a **single-version preview listing**, not a production multi-version feed.
 
 ## Review in VCC
 

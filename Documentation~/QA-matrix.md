@@ -1,11 +1,11 @@
 # WorldCheck for VRChat：验收矩阵
 
-这是一份**规格与可复验用例**，并非宣称每条都在 Unity 或头显上跑过。实际执行范围见交付报告。只扫描选定场景；对启用状态、非 EditorOnly 层级与资产可用性分别判断。未检查或 API 不可用必须明示，不能折算为通过率。
+这是一份**规格与可复验用例**，并非宣称每条都在 Unity 或头显上跑过。实际执行范围见[独立验收记录](Verification.md)，其中 0.1.0 的历史通过结果与本候选包的待验收状态分开记录。只扫描选定场景；对启用状态、非 EditorOnly 层级与资产可用性分别判断。未检查或 API 不可用必须明示，不能折算为通过率。
 
 ## 作者可复验的入口
 1. 在 VCC 创建独立 Worlds 测试项目，选 [VRChat 支持的 Unity 版本](https://creators.vrchat.com/sdk/upgrade/current-unity-version/)；核对页列的是 2022.3.22f1。[官方 SDK 3.10.7 说明](https://creators.vrchat.com/releases/release-3-10-7/)确认这一代 SDK 仍用 2022.3，不要为了此包改用 Unity 6。
 2. 根据 README 安装本地包。在空白场景打开 **Tools → WorldCheck → World Inspector**，扫描一次；加入 VRChat Scene Descriptor、出生点下加 BoxCollider，再次扫描；点击结果应能定位对象。观察 Fix 前后 WC001、WC007，但不要把测试场景保存为原地图。
-3. 若安装为 testable package，Unity Test Runner → EditMode 选择 `WorldCheck.Verification`；如果嵌入包的测试没显示，按 Unity Test Framework 的包测试说明在项目 `Packages/manifest.json` 的 `testables` 数组中加入本包的 `package.json.name`。用完可撤销。
+3. 若安装为 testable package，Unity Test Runner → EditMode 选择 `Pasukalu.WorldCheck.Editor.Tests`；如果嵌入包的测试没显示，按 Unity Test Framework 的包测试说明在项目 `Packages/manifest.json` 的 `testables` 数组中加入本包的 `package.json.name`。用完可撤销。
 4. 用同一场景分别执行 PC/Android 作者配置，检查指标定义和警告变化，不切换活动 build target、不更改场景资源。导出文件可以含本地对象/场景名，分享前由作者自行检查。
 5. 手动进入 SDK Builder 看官方验证。安装、扫描、导出都不应该上传地图；未显式启用的自动拦截不能封锁原工作流。
 
